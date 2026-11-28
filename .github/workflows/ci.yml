@@ -6,9 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+# A newer push to a pull request cancels its older run; runs on main always finish.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -46,6 +47,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck:ci
+      # Self-test of the tarball check on a fixture package; needs no build, so it
+      # runs here, off the Build job's critical path.
+      - run: bash scripts/test-check-package-contents.sh
 
   test:
     name: Test
@@ -79,5 +83,4 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: bash scripts/test-check-package-contents.sh
       - run: pnpm test:package

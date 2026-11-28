@@ -53,7 +53,8 @@ Compared with the first canary (`0.1.0-canary.8208055`, npm `latest`):
   supported peer, needs Node 20. Use Node 20 or newer.
 - `convex-helpers` is now `^0.1.136` (was `^0.1.127`).
 - Internal: a canary is published on every push to `main`; CI runs the package
-  test and the release check.
+  test and the release check, cancels only superseded pull-request runs (never
+  `main`), and runs the tarball-check self-test beside the build.
 
 ### Fixed
 
