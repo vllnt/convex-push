@@ -2,6 +2,8 @@
 
 Convex component that sends push notifications from your backend straight to APNs, FCM and Web Push, with a device registry, retries and no relay service.
 
+![Direct Push — @vllnt/convex-push](https://raw.githubusercontent.com/vllnt/convex-push/main/.github/assets/thumbnail.png)
+
 ## For coding agents
 
 `node_modules/@vllnt/convex-push/` ships `llms.txt`, `docs/API.md`, `CHANGELOG.md` and the TypeScript `src/` of the installed version; read them before writing code.
