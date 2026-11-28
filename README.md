@@ -66,13 +66,15 @@ export const notify = internalMutation({
 ```
 
 ```bash
-npx convex env set FCM_SERVICE_ACCOUNT_JSON "$(cat service-account.json)"
 npx convex dev
+# in a second terminal, once the deployment exists:
+npx convex env set FCM_SERVICE_ACCOUNT_JSON "$(cat service-account.json)"
 ```
 
-`npx convex dev` generates `components.push`. The app sends its FCM
-registration token to `registerDevice`. Your own mutations call `notify`, for
-example `ctx.runMutation(internal.push.notify, { subjectRef, title, body })`;
+`npx convex dev` creates the deployment and generates `components.push`;
+`npx convex env set` needs that deployment, so it runs second. The app sends
+its FCM registration token to `registerDevice`. Your own mutations call
+`notify`, for example `ctx.runMutation(internal.push.notify, { subjectRef, title, body })`;
 the send is part of that mutation's transaction, so if it fails nothing is
 queued. Without the env value the delivery ends at once with
 `PROVIDER_NOT_CONFIGURED`.
