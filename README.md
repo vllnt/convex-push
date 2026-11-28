@@ -588,7 +588,7 @@ Provider codes are stored as the provider sent them:
 - Peer `convex` `^1.47.0`; the package test installs `convex@1.47.0`, the low end.
 - Runtime: the Convex default runtime. Sends use `fetch` and Web Crypto; no Node action is needed. Apple accepts only HTTP/2; an action's `fetch` reached Apple over HTTP/2 on a local Convex backend. Hosted Convex has not been checked yet.
 - TypeScript: the package test type-checks a consumer with TypeScript 5.9 under `moduleResolution` `Bundler` and `NodeNext`.
-- Node: `engines.node` is `>=18`.
+- Node: `engines.node` is `>=20`, the lowest Node `convex@1.47.0` (the low end of the peer range) runs on.
 - `@vllnt/convex-push/test` is TypeScript source that needs Vite's `import.meta.glob` (Vitest) and `convex-test` (tested with 0.0.73).
 
 ## Testing
