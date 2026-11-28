@@ -394,6 +394,17 @@ describe("sending through the built-in providers and a custom provider", () => {
     await expect(t.mutation(api.example.sendBatch, { subjectRefs: twice, title: "Hi" })).rejects.toThrow(/more than 100 deliveries/);
   }, 30_000);
 
+  test("sendBatch refuses the message that would pass 100 deliveries before writing it", async () => {
+    const t = setup();
+    for (let i = 0; i < 100; i++) await t.mutation(api.example.registerDevice, { subjectRef: "big", appRef: "android", address: fcm(i) });
+    await t.mutation(api.example.registerDevice, { subjectRef: "one", appRef: "android", address: fcm(1000) });
+    logs = [];
+    await expect(t.mutation(api.example.sendBatch, { subjectRefs: ["big", "one"], title: "Hi" })).rejects.toThrow(/more than 100 deliveries/);
+    // On a real backend writing the extra message's deliveries first ran out of system operations.
+    expect(logs.filter((line) => line.includes("message.enqueued"))).toHaveLength(1);
+    expect(await t.query(api.example.listBySubject, { subjectRef: "big" })).toEqual([]);
+  }, 30_000);
+
   test("listBySubject is newest first with a limit", async () => {
     const t = setup();
     const first = await t.mutation(api.example.send, { subjectRef: "u1", title: "1" });
