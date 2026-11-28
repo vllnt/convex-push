@@ -7,9 +7,8 @@
 **Now:** `v0-1-canary` built, waiting for owner review. Next: `real-device-smoke`.
 **Last updated:** 2026-11-27
 
-> **Canary:** every push to `main` that touches the package or its shipped docs
-> publishes `{version}-canary.{sha7}` through npm trusted publishing. Stable
-> `0.1.0` waits for the owner's `v0.1.0` tag.
+> **Canary:** every push to `main` publishes `{version}-canary.{sha7}` through
+> npm trusted publishing. Stable `0.1.0` waits for the owner's `v0.1.0` tag.
 
 ## v0-1-canary [BUILT 2026-11, in review]
 
