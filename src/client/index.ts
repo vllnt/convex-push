@@ -101,8 +101,21 @@ export interface RegisterArgs {
   locale?: string;
 }
 
-function clientError(code: "PLATFORM_MISMATCH" | "UNKNOWN_APP", message: string): never {
+function clientError(code: "INVALID_DATA" | "PLATFORM_MISMATCH" | "UNKNOWN_APP", message: string): never {
   throw new ConvexError({ code, message });
+}
+
+/** Convex field names are printable ASCII and must not start with `$`. */
+const PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
+
+/**
+ * Refuse `data` keys Convex cannot store. Convex rejects them while passing
+ * the arguments, before the component can answer with a coded error.
+ */
+function checkDataKeys(message: SendMessage): void {
+  for (const key of Object.keys(message.data ?? {})) {
+    if (key.startsWith("$") || !PRINTABLE_ASCII.test(key)) clientError("INVALID_DATA", `data key ${JSON.stringify(key)} must be printable ASCII and must not start with "$"`);
+  }
 }
 
 /**
@@ -143,6 +156,7 @@ export class Push {
   }
 
   private withDefaults(message: SendMessage): SendMessage {
+    checkDataKeys(message);
     return { ...message, ttlSeconds: message.ttlSeconds ?? this.options.defaultTtlSeconds };
   }
 

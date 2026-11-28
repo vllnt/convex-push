@@ -182,7 +182,7 @@ counts every delivery created, including those that end at once.
 |---|---|---|
 | `to` | `{ subjectRef }` or `{ deviceIds }` | The subject's active devices (the first 100; more logs `message.device_cap`), or 1 to 100 named devices (duplicate, unknown or inactive ids are skipped) |
 | `title`, `body` | `string?` | Up to 1024 characters. Neither means a silent push |
-| `data` | `Record<string, string \| number \| boolean>?` | Up to 100 keys of 1 to 256 characters; values finite, strings up to 1024 characters. `aps`, `from`, `notification`, `message_type`, `collapse_key`, `google.*`, `gcm.*` are reserved. FCM receives values as strings |
+| `data` | `Record<string, string \| number \| boolean>?` | Up to 100 keys of 1 to 256 printable ASCII characters, not starting with `$`; values finite, strings up to 1024 characters. `aps`, `from`, `notification`, `message_type`, `collapse_key`, `google.*`, `gcm.*` are reserved. FCM receives values as strings |
 | `collapseKey` | `string?` | 1 to 64 printable ASCII characters. APNs `apns-collapse-id`, FCM `android.collapse_key`, Web Push `Topic` (hashed) and payload `tag`. Default: the message id on APNs and Web Push |
 | `ttlSeconds` | `number?` | Integer 0 to 2,419,200; default `defaultTtlSeconds`. 0 means "now or never" (providers get 0; the queue keeps it sendable for 30 seconds) |
 | `priority` | `"high" \| "normal"?` | Default `high` for visible, `normal` for silent |
@@ -425,7 +425,7 @@ Thrown as `ConvexError({ code, message })`; `ERROR_CODES` lists them and
 |---|---|
 | `INVALID_ARGUMENT` | Thrown by `register`, `unregister`, `send`, `sendBatch`, `listDevices`, `listBySubject` and `prune` (never by `setDeviceStatus`, `status` or `cancel`). A ref empty or over 256 characters; `locale` over 64; `title` or `body` over 1024; `to.deviceIds` not 1 to 100; `sound`, `category`, `threadId` or `channelId` over 256; Web Push `icon` or `url` over 1024; `collapseKey` not 1 to 64 printable ASCII bytes; `ttlSeconds`, `badge`, `maxAttempts`, `maxParallelism`, list `limit`, `batch` or `retentionMs` out of range; an APNs `topic` that is empty or not printable ASCII without spaces; a custom provider or `onDelivery` that is not a function handle; `sendBatch` over 100 messages or 100 deliveries; `unregister` without exactly one of `deviceId` and `address` |
 | `INVALID_ADDRESS` | A token, endpoint, key or custom address that cannot be right (whitespace, length, not https to a public host, wrong key length) |
-| `INVALID_DATA` | Reserved, too many, too long or non-finite `data` |
+| `INVALID_DATA` | Reserved, too many, too long or non-finite `data`, or a key that is not printable ASCII or starts with `$` (checked by `Push` before the call, since Convex cannot store such a key) |
 | `INVALID_RAW_JSON` | `rawJson` is not a JSON object or is over 4096 characters |
 | `PAYLOAD_TOO_LARGE` | A provider's payload is over its limit after the merge |
 | `UNKNOWN_APP` | `register` with an `appRef` not in `apps` (client) |

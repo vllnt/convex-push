@@ -156,6 +156,20 @@ export const send = mutation({
   },
 });
 
+/**
+ * Test-only: builds `data` inside the host, since a key Convex cannot store
+ * cannot even be passed in from outside. Never deploy.
+ */
+export const sendWithDataKey = mutation({
+  args: { subjectRef: v.string(), key: v.string(), batch: v.optional(v.boolean()) },
+  returns: v.number(),
+  handler: async (ctx, { subjectRef, key, batch }) => {
+    const message = { to: { subjectRef }, title: "Hi", data: { [key]: "v" } };
+    const results = batch ? await push.sendBatch(ctx, [message]) : [await push.send(ctx, message)];
+    return results.length;
+  },
+});
+
 /** Send the same message to several subjects in one transaction. */
 export const sendBatch = mutation({
   args: {

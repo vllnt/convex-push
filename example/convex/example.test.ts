@@ -447,6 +447,11 @@ describe("validation at enqueue", () => {
     await expect(send({ data: { s: "x".repeat(1025) } })).rejects.toThrow(/at most/);
     await expect(send({ data: { ["k".repeat(257)]: 1 } })).rejects.toThrow(/data keys/);
     await expect(send({ data: Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`k${String(i)}`, i])) })).rejects.toThrow(/at most 100 keys/);
+    for (const key of ["$x", "é", "a\u0001b"]) {
+      await expect(t.mutation(api.example.sendWithDataKey, { subjectRef: "u1", key })).rejects.toThrow(/INVALID_DATA/);
+    }
+    await expect(t.mutation(api.example.sendWithDataKey, { subjectRef: "u1", key: "$x", batch: true })).rejects.toThrow(/INVALID_DATA/);
+    expect(await t.mutation(api.example.sendWithDataKey, { subjectRef: "u1", key: "_x" })).toBe(1);
     await expect(send({ collapseKey: "x".repeat(65) })).rejects.toThrow(/collapseKey/);
     await expect(send({ collapseKey: "" })).rejects.toThrow(/collapseKey/);
     await expect(send({ ttlSeconds: -1 })).rejects.toThrow(/ttlSeconds/);
