@@ -52,6 +52,8 @@ Compared with the first canary (`0.1.0-canary.8208055`, npm `latest`):
 - `engines.node` is now `>=20` (was `>=18`): `convex@1.47.0`, the lowest
   supported peer, needs Node 20. Use Node 20 or newer.
 - `convex-helpers` is now `^0.1.136` (was `^0.1.127`).
+- `@vllnt/logger` is now `^0.2.0` (was `^0.1.2`). The component logs only ids,
+  platforms, counts and codes, so its log lines do not change.
 - Internal: a canary is published on every push to `main`; CI runs the package
   test and the release check, cancels only superseded pull-request runs (never
   `main`), and runs the tarball-check self-test beside the build.
