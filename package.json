@@ -61,7 +61,7 @@
   "dependencies": {
     "@convex-dev/rate-limiter": "^0.4.3",
     "@convex-dev/workpool": "^0.5.0",
-    "@vllnt/logger": "^0.1.2",
+    "@vllnt/logger": "^0.2.0",
     "convex-helpers": "^0.1.136"
   },
   "peerDependencies": {
@@ -71,8 +71,8 @@
     "@edge-runtime/vm": "^5.0.0",
     "@typescript/native": "npm:typescript@7.0.2",
     "@vitest/coverage-v8": "^5.1.1",
-    "@vllnt/eslint-config": "2.1.0",
-    "@vllnt/typescript": "3.0.0",
+    "@vllnt/eslint-config": "2.2.0",
+    "@vllnt/typescript": "3.0.1",
     "convex": "1.51.0",
     "convex-test": "^0.0.73",
     "eslint": "^10.15.0",
