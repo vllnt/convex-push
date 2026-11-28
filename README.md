@@ -490,7 +490,7 @@ Thrown errors are `ConvexError` with `data.code`; the call changes nothing.
 |---|---|---|---|
 | `INVALID_ARGUMENT` | `register`, `unregister`, `send`, `sendBatch`, `listDevices`, `listBySubject`, `prune` | A ref (`subjectRef`, `appRef`, `installRef`, a custom address's `provider`, a `providers` name, `idempotencyKey`) is empty or over 256 characters; `locale` is over 64; `title` or `body` is over 1024; `to.deviceIds` lists 0 or over 100 ids; `sound`, `category`, `threadId` or `channelId` is over 256, Web Push `icon` or `url` over 1024; `collapseKey`, `ttlSeconds`, `badge`, `maxAttempts`, `maxParallelism`, list `limit`, `batch` or `retentionMs` is out of range; an APNs `topic` is empty or not printable ASCII without spaces; a `providers` sender or `onDelivery` is not a function handle; `sendBatch` is over 100 messages or 100 deliveries; `unregister` got both or neither of `deviceId` and `address` | Fix the value; split the batch; pass function references (`internal.module.fn`) for senders and the hook. Ranges: [Limits and gotchas](#limits-and-gotchas) |
 | `INVALID_ADDRESS` | `register` | A token is empty, over 512 characters or has whitespace; a Web Push endpoint is not https to a public host on the default port; `p256dh` is not 65 bytes or `auth` not 16; a custom address is empty or over 2048 characters | Pass the address the platform SDK returned, unchanged |
-| `INVALID_DATA` | `send`, `sendBatch` | `data` has over 100 keys, a key that is empty, over 256 characters or reserved (`aps`, `from`, `notification`, `message_type`, `collapse_key`, `google.*`, `gcm.*`), a non-finite number or a string over 1024 characters | Rename or shorten the keys and values |
+| `INVALID_DATA` | `send`, `sendBatch` | `data` has over 100 keys, a key that is empty, over 256 characters, not printable ASCII, starts with `$` or is reserved (`aps`, `from`, `notification`, `message_type`, `collapse_key`, `google.*`, `gcm.*`), a non-finite number or a string over 1024 characters | Rename or shorten the keys and values |
 | `INVALID_RAW_JSON` | `send`, `sendBatch` | An `overrides.*.rawJson` is not a JSON object or is over 4096 characters | Pass `JSON.stringify` of an object |
 | `PAYLOAD_TOO_LARGE` | `send`, `sendBatch` | A provider's payload is over its limit after `rawJson` is merged (4096 bytes APNs and FCM, 3993 bytes Web Push plaintext) | Shorten text or `data`; send an id and fetch the rest in the app |
 | `UNKNOWN_APP` | `register` | `appRef` is not a key of `apps` in `PushOptions` | Add the app to `apps` or fix the name |
@@ -588,7 +588,7 @@ Provider codes are stored as the provider sent them:
 - Peer `convex` `^1.47.0`; the package test installs `convex@1.47.0`, the low end.
 - Runtime: the Convex default runtime. Sends use `fetch` and Web Crypto; no Node action is needed. Apple accepts only HTTP/2; an action's `fetch` reached Apple over HTTP/2 on a local Convex backend. Hosted Convex has not been checked yet.
 - TypeScript: the package test type-checks a consumer with TypeScript 5.9 under `moduleResolution` `Bundler` and `NodeNext`.
-- Node: `engines.node` is `>=18`.
+- Node: `engines.node` is `>=20`, the lowest Node `convex@1.47.0` (the low end of the peer range) runs on.
 - `@vllnt/convex-push/test` is TypeScript source that needs Vite's `import.meta.glob` (Vitest) and `convex-test` (tested with 0.0.73).
 
 ## Testing

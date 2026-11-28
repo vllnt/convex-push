@@ -1,10 +1,9 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.0] - 2026-11-28
 
-## [0.1.0] - 2026-11-27
-
-First canary. Delivery to real devices is not verified yet.
+First release. Senders are tested against recorded provider responses;
+delivery to real devices is not verified yet.
 
 ### Added
 
@@ -42,3 +41,27 @@ First canary. Delivery to real devices is not verified yet.
 - Runtime dependencies: `@convex-dev/workpool` ^0.5.0, `@convex-dev/rate-limiter`
   ^0.4.3, `convex-helpers` ^0.1.136 and `@vllnt/logger` ^0.1.2; peer `convex`
   ^1.47.0.
+- Docs shipped in the package for people and coding agents: `README.md` (quick
+  start, errors and fixes, limits), `docs/API.md` (full reference), `llms.txt`
+  and this changelog.
+
+### Changed
+
+Compared with the first canary (`0.1.0-canary.8208055`, npm `latest`):
+
+- `engines.node` is now `>=20` (was `>=18`): `convex@1.47.0`, the lowest
+  supported peer, needs Node 20. Use Node 20 or newer.
+- `convex-helpers` is now `^0.1.136` (was `^0.1.127`).
+- Internal: a canary is published on every push to `main`; CI runs the package
+  test and the release check.
+
+### Fixed
+
+- `sendBatch` refuses the message that would take the batch past 100
+  deliveries before writing it, so it throws `INVALID_ARGUMENT` as documented.
+  On a real backend it ran out of system operations and timed out instead.
+  Split batches that fan out to more than 100 deliveries.
+- `push.send` and `push.sendBatch` throw `INVALID_DATA` for a `data` key that
+  Convex cannot store (not printable ASCII, or starting with `$`). Before,
+  Convex threw an error without a code. Use printable-ASCII `data` keys that do
+  not start with `$`.

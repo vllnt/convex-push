@@ -6,6 +6,7 @@ import {
   BAD_TOKEN_BURST_LIMIT,
   DEFAULT_TTL_SECONDS,
   DEVICE_SENDS_PER_MINUTE,
+  MAX_BATCH_DELIVERIES,
   MAX_DEVICES_PER_MESSAGE,
   MAX_REF_LENGTH,
   type Platform,
@@ -236,12 +237,16 @@ function planDelivery(
  * @param ctx - Mutation context.
  * @param input - The message.
  * @param config - Send settings from the client.
+ * @param maxDeliveries - What is left of a batch's delivery budget. Checked
+ *   before anything is written: on a real backend, writing a batch's extra
+ *   deliveries first can run out of system operations before the check.
  * @returns The message id, how many deliveries it has, and whether it was a duplicate.
  */
 export async function enqueueMessage(
   ctx: MutationCtx,
   input: SendInput,
   config: SendConfig,
+  maxDeliveries: number = MAX_DEVICES_PER_MESSAGE,
 ): Promise<{ messageId: Id<"messages">; deliveries: number; deduplicated: boolean }> {
   checkSendInput(input);
   checkSendConfig(config);
@@ -270,6 +275,9 @@ export async function enqueueMessage(
   } as const;
   const content = { title: input.title, body: input.body, data: input.data ?? {}, options, overrides: input.overrides };
   const { devices, to } = await resolveDevices(ctx, input.to);
+  if (devices.length > maxDeliveries) {
+    fail("INVALID_ARGUMENT", `sendBatch fans out to more than ${String(MAX_BATCH_DELIVERIES)} deliveries; split it`);
+  }
   const oversize = findOversize(content, new Set<Platform>(devices.map((d) => d.address.platform)));
   if (oversize) {
     fail("PAYLOAD_TOO_LARGE", `${oversize.platform} payload is ${String(oversize.bytes)} bytes, over its ${String(oversize.limit)}-byte limit`);

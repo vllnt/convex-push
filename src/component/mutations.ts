@@ -155,11 +155,8 @@ export const sendBatch = mutation({
     const results = [];
     let deliveries = 0;
     for (const message of messages) {
-      const result = await enqueueMessage(ctx, message, config);
+      const result = await enqueueMessage(ctx, message, config, MAX_BATCH_DELIVERIES - deliveries);
       deliveries += result.deduplicated ? 0 : result.deliveries;
-      if (deliveries > MAX_BATCH_DELIVERIES) {
-        fail("INVALID_ARGUMENT", `sendBatch fans out to more than ${String(MAX_BATCH_DELIVERIES)} deliveries; split it`);
-      }
       results.push(result);
     }
     return results;

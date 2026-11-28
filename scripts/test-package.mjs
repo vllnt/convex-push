@@ -123,8 +123,9 @@ const GRACE_MS = 5000;
 const killGroup = (pid, signal) => {
   try {
     process.kill(-pid, signal);
-  } catch {
-    // The group is already gone.
+  } catch (error) {
+    // ESRCH: the group is already gone.
+    if (error?.code !== "ESRCH") console.warn(`could not signal process group ${pid}: ${error}`);
   }
 };
 /** The running child: `stop` signals its process group and settles once it is gone. */
@@ -151,8 +152,9 @@ for (const [signal, code] of /** @type {const} */ ([
 }
 /**
  * Run a command in its own process group. On its time limit or a signal the
- * whole group gets SIGTERM (or the signal), then SIGKILL after GRACE_MS, and
- * survivors are killed once the leader exits, so a hang cannot block or leak.
+ * whole group gets SIGTERM (or the signal), then SIGKILL after GRACE_MS.
+ * Whatever is left in the group is killed once the leader exits, however it
+ * exited, so a hang cannot block and a leftover process cannot leak.
  * @param {string} command @param {string[]} args @param {number} minutes
  * @returns {Promise<void>}
  */
@@ -193,8 +195,7 @@ const run = (command, args, minutes, cwd = temporary) =>
     });
     child.once("exit", (code, signal) => {
       settle();
-      if (stopped !== undefined && child.pid !== undefined)
-        killGroup(child.pid, "SIGKILL");
+      if (child.pid !== undefined) killGroup(child.pid, "SIGKILL");
       if (stopped === undefined && code === 0) resolve();
       else
         reject(
