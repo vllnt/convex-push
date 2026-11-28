@@ -61,6 +61,8 @@ trusted publishing and provenance; nothing is published from a local machine.
 - Stable (`@latest`): merge a PR that sets `package.json` `version` and adds a
   matching `## [X.Y.Z]` entry to `CHANGELOG.md`, then push the tag `vX.Y.Z` on
   that `main` commit.
+- `pnpm check:release` runs in CI: the newest `CHANGELOG.md` heading must be
+  `## [X.Y.Z] - YYYY-MM-DD` matching `package.json`, with no Unreleased heading.
 
 ## Reporting Issues
 

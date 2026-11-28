@@ -60,6 +60,8 @@ Compared with the first canary (`0.1.0-canary.8208055`, npm `latest`):
 - `sendBatch` refuses the message that would take the batch past 100
   deliveries before writing it, so it throws `INVALID_ARGUMENT` as documented.
   On a real backend it ran out of system operations and timed out instead.
+  Split batches that fan out to more than 100 deliveries.
 - `push.send` and `push.sendBatch` throw `INVALID_DATA` for a `data` key that
   Convex cannot store (not printable ASCII, or starting with `$`). Before,
-  Convex threw an error without a code.
+  Convex threw an error without a code. Use printable-ASCII `data` keys that do
+  not start with `$`.
