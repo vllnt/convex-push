@@ -27,7 +27,7 @@ export const deliver = internalAction({
       () => Date.now(),
     );
     const result = await runSender(job, actionDeps(ctx, env, cache));
-    // A sender answers `invalid` only after sending, so the job has a device.
+    // A sender only runs when the job has a device.
     return result.status === "invalid" && job.device ? { ...result, addressHash: job.device.addressHash } : result;
   },
 });
