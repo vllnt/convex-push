@@ -533,7 +533,7 @@ Provider codes are stored as the provider sent them:
 
 | Code | Provider | Delivery | Fix |
 |---|---|---|---|
-| `BadDeviceToken`, `DeviceTokenNotForTopic`, `ExpiredToken`, `Unregistered` | APNs (400 or 410) | `invalid`; the device is marked invalid unless it registered after Apple's timestamp | Wait for the app to register again; check `environment` and `topic` |
+| `BadDeviceToken`, `DeviceTokenNotForTopic`, `ExpiredToken`, `Unregistered` | APNs (400 or 410) | `invalid`; the device is marked invalid unless it registered after Apple's timestamp or the app rotated its token | Wait for the app to register again; check `environment` and `topic` |
 | `ExpiredProviderToken` | APNs (403) | retried; the cached token is dropped | None |
 | `UNREGISTERED` | FCM | `invalid` | Wait for the app to register again |
 | The reason as sent (for example `UNAUTHENTICATED`) | FCM (401) | retried; the cached access token is dropped | Check the service account if it repeats |
