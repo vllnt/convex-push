@@ -82,13 +82,36 @@ jobs:
 
           # Until the first stable release, point `latest` at this canary so a plain
           # install gets a current build. Moving a tag over OIDC needs npm >= 11.21.0
-          # and "Allow npm dist-tag" on the package's trusted publisher.
-          VERSIONS=$(npm view "$PKG" versions --json)
-          HAS_STABLE=$(node -e 'console.log([].concat(JSON.parse(process.argv[1])).some((v) => !v.includes("-")))' "$VERSIONS")
-          if [ "$HAS_STABLE" = "true" ]; then
+          # and "Allow npm dist-tag" on the package's trusted publisher. The canary is
+          # already published and a re-run cannot publish the same version again, so
+          # nothing below may fail the job: any failed check skips the move with a warning.
+          skip_latest() { echo "::warning::Not moving npm latest to ${PKG}@${CANARY_VERSION}: $1"; }
+          if ! VERSIONS=$(npm view "$PKG" versions --json); then
+            skip_latest "npm view versions failed"
+          elif ! HAS_STABLE=$(node -e '
+            const list = [].concat(JSON.parse(process.argv[1]));
+            if (list.length === 0 || !list.every((v) => typeof v === "string")) process.exit(1);
+            console.log(list.some((v) => !v.includes("-")));
+          ' "$VERSIONS"); then
+            skip_latest "could not parse the published versions"
+          elif [ "$HAS_STABLE" = "true" ]; then
             echo "${PKG} has a stable version; leaving npm latest unchanged"
-          elif ! npx --yes npm@11.21.2 dist-tag add "${PKG}@${CANARY_VERSION}" latest; then
-            echo "::warning::Could not move npm latest to ${PKG}@${CANARY_VERSION}. The owner must enable \"Allow npm dist-tag\" for ${PKG} on npmjs.com (package Settings, Trusted publisher)."
+          # The registry can serve version data up to 5 minutes old and a vX.Y.Z tag
+          # release runs at the same time as this job, so check again right before moving.
+          elif ! RELEASE_TAGS=$(git ls-remote --tags "https://github.com/${GITHUB_REPOSITORY}.git" 'refs/tags/v*'); then
+            skip_latest "could not list release tags"
+          elif [ -n "$RELEASE_TAGS" ]; then
+            echo "a v* release tag exists; leaving npm latest to the release job"
+          elif ! CURRENT_LATEST=$(npm view "$PKG" dist-tags.latest) || [ -z "$CURRENT_LATEST" ]; then
+            skip_latest "could not read the current npm latest"
+          elif [[ "$CURRENT_LATEST" != *-* ]]; then
+            echo "npm latest is already the stable ${CURRENT_LATEST}; leaving it unchanged"
+          else
+            DIST_TAG_EXIT=0
+            npx --yes npm@11.21.2 dist-tag add "${PKG}@${CANARY_VERSION}" latest || DIST_TAG_EXIT=$?
+            if [ "$DIST_TAG_EXIT" -ne 0 ]; then
+              skip_latest "npm dist-tag add exited ${DIST_TAG_EXIT}. Likely cause: the owner must enable \"Allow npm dist-tag\" for ${PKG} on npmjs.com (package Settings, Trusted publisher)."
+            fi
           fi
 
   release:
