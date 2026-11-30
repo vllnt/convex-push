@@ -66,10 +66,11 @@ export function base64UrlEncode(bytes: Uint8Array): string {
  */
 export function base64Decode(text: string): Bytes | null {
   const normalized = text.replaceAll(/\s+/g, "").replaceAll("-", "+").replaceAll("_", "/");
-  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(normalized) || normalized.replace(/=+$/, "").length % 4 === 1) {
-    return null;
-  }
-  const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(normalized)) return null;
+  // Padding is optional and its length is not checked: drop it and pad again.
+  const bare = normalized.replace(/=+$/, "");
+  if (bare.length % 4 === 1) return null;
+  const padded = bare.padEnd(Math.ceil(bare.length / 4) * 4, "=");
   const binary = atob(padded);
   const out = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);

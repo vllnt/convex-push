@@ -525,7 +525,7 @@ describe("sender dispatch and the custom-provider contract", () => {
     title: "t",
     data: {},
     options: { priority: "high" },
-    device: { status: "active", reassigned: false, address: { platform: "custom", provider: "wns", address: "https://wns.example/c" } },
+    device: { status: "active", addressHash: "h", reassigned: false, address: { platform: "custom", provider: "wns", address: "https://wns.example/c" } },
     senderHandle: "function://handle",
     provider: "wns",
   };
@@ -567,16 +567,16 @@ describe("sender dispatch and the custom-provider contract", () => {
     const run = vi.fn();
     expect(await runSender({ ...base, expiresAt: NOW }, deps(run))).toEqual({ status: "failed", code: "TTL_EXPIRED" });
     expect(await runSender({ ...base, device: null }, deps(run))).toEqual({ status: "failed", code: "DEVICE_GONE" });
-    expect(await runSender({ ...base, device: { status: "disabled", reassigned: false, address: { platform: "fcm", token: "t" } } }, deps(run))).toEqual({ status: "failed", code: "DEVICE_DISABLED" });
-    expect(await runSender({ ...base, device: { status: "invalid", reassigned: false, address: { platform: "fcm", token: "t" } } }, deps(run))).toEqual({ status: "failed", code: "DEVICE_INVALID" });
-    expect(await runSender({ ...base, device: { status: "active", reassigned: false, address: { platform: "apns", token: "t" } } }, deps(run))).toEqual({ status: "failed", code: "APP_NOT_CONFIGURED" });
-    expect(await runSender({ ...base, device: { status: "active", reassigned: true, address: { platform: "fcm", token: "t" } } }, deps(run))).toEqual({ status: "failed", code: "DEVICE_REASSIGNED" });
+    expect(await runSender({ ...base, device: { status: "disabled", addressHash: "h", reassigned: false, address: { platform: "fcm", token: "t" } } }, deps(run))).toEqual({ status: "failed", code: "DEVICE_DISABLED" });
+    expect(await runSender({ ...base, device: { status: "invalid", addressHash: "h", reassigned: false, address: { platform: "fcm", token: "t" } } }, deps(run))).toEqual({ status: "failed", code: "DEVICE_INVALID" });
+    expect(await runSender({ ...base, device: { status: "active", addressHash: "h", reassigned: false, address: { platform: "apns", token: "t" } } }, deps(run))).toEqual({ status: "failed", code: "APP_NOT_CONFIGURED" });
+    expect(await runSender({ ...base, device: { status: "active", addressHash: "h", reassigned: true, address: { platform: "fcm", token: "t" } } }, deps(run))).toEqual({ status: "failed", code: "DEVICE_REASSIGNED" });
     expect(run).not.toHaveBeenCalled();
   });
 
   test("built-in platforms dispatch to their senders", async () => {
     const run = vi.fn();
-    const active = (address: NonNullable<Job["device"]>["address"]): Job => ({ ...base, device: { status: "active", reassigned: false, address } });
+    const active = (address: NonNullable<Job["device"]>["address"]): Job => ({ ...base, device: { status: "active", addressHash: "h", reassigned: false, address } });
     expect(await runSender({ ...active({ platform: "apns", token: "t" }), apns: { topic: "x", environment: "production" } }, deps(run))).toEqual({ status: "failed", code: "PROVIDER_NOT_CONFIGURED" });
     expect(await runSender(active({ platform: "fcm", token: "t" }), deps(run))).toEqual({ status: "failed", code: "PROVIDER_NOT_CONFIGURED" });
     expect(await runSender(active({ platform: "webpush", endpoint: "https://p.example/s", p256dh: "a", auth: "b" }), deps(run))).toEqual({ status: "failed", code: "PROVIDER_NOT_CONFIGURED" });

@@ -99,6 +99,13 @@ async function drain(t: T): Promise<void> {
   throw new Error("scheduled work did not settle");
 }
 
+function isMutationHandle(h: string): h is FunctionHandle<"mutation"> {
+  return h.startsWith("function://");
+}
+/** The component's own register, callable from inside a running send action (where `api.example` does not resolve). */
+const registerHandle = "function://push;mutations:register";
+if (!isMutationHandle(registerHandle)) throw new Error("bad handle");
+
 function isQueryHandle(h: string): h is FunctionHandle<"query", { tables: string[] }, string> {
   return h.startsWith("function://");
 }
@@ -227,6 +234,7 @@ describe("device registry", () => {
     await expect(reg("web", { ...web(1), endpoint: "not a url" })).rejects.toThrow(/whitespace|https/);
     await expect(reg("web", { ...web(1), endpoint: "https://%zz" })).rejects.toThrow(/https URL/);
     await expect(reg("web", { ...web(1), auth: "AAAA" })).rejects.toThrow(/16-byte/);
+    await expect(reg("web", { ...web(1), auth: `${"A".repeat(20)}==` })).rejects.toThrow(/16-byte/);
     await expect(reg("desktop", { ...hook(1), address: "" })).rejects.toThrow(/address must be/);
     await expect(reg("android", fcm(1), { locale: "x".repeat(65) })).rejects.toThrow(/locale/);
     await expect(reg("android", fcm(1), { installRef: "" })).rejects.toThrow(/installRef/);
@@ -575,6 +583,22 @@ describe("retries, expiry and dead devices", () => {
     expect(byPlatform.fcm).toMatchObject({ status: "invalid", errorCode: "UNREGISTERED", attempts: 2 });
     expect(byPlatform.webpush).toMatchObject({ status: "invalid", errorCode: "GONE" });
     expect((await t.query(api.example.listDevices, { subjectRef: "u1", status: "invalid" })).length).toBe(2);
+  });
+
+  test("a dead-token answer for a token the app has since rotated leaves the new token active", async () => {
+    const t = setup();
+    const { deviceId } = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1), installRef: "install-1" });
+    const recorded = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit = {}) => {
+      if (new URL(String(input)).host !== "fcm.googleapis.com") return recorded(input, init);
+      // The app rotates its token while the send to the old one is in flight.
+      await t.run((ctx) => ctx.runMutation(registerHandle, { subjectRef: "u1", appRef: "android", address: fcm(2), installRef: "install-1" }));
+      return Response.json({ error: { status: "NOT_FOUND", details: [{ errorCode: "UNREGISTERED" }] } }, { status: 404 });
+    });
+    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi" });
+    await drain(t);
+    expect((await statusOf(t, sent.messageId)).deliveries[0]).toMatchObject({ status: "invalid", errorCode: "UNREGISTERED" });
+    expect(await t.query(api.example.listDevices, { subjectRef: "u1" })).toEqual([expect.objectContaining({ deviceId, status: "active" })]);
   });
 
   test("a burst of BadDeviceToken or DeviceTokenNotForTopic for one APNs app pauses that app instead of killing every device", async () => {

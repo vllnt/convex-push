@@ -415,6 +415,10 @@ that app's later answers of those kinds and its new deliveries end `failed`
 with `APP_PAUSED` until the window ends, and the devices are not marked
 invalid (this is how a sandbox/production mix-up shows).
 
+An `invalid` delivery marks its device invalid only if the device still holds
+the address that send went to: when the app rotated its token (same
+`installRef`) while the send was in flight, the new token stays `active`.
+
 ## Errors
 
 Thrown as `ConvexError({ code, message })`; `ERROR_CODES` lists them and

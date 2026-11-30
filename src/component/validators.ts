@@ -188,8 +188,23 @@ export const sendResult = v.union(
 /** One sender result. */
 export type SendResult = Infer<typeof sendResult>;
 
-/** What the internal send action returns: a sender result, or `skip` when the delivery is no longer queued. */
-export const deliverOutcome = v.union(sendResult, v.object({ status: v.literal("skip") }));
+/**
+ * What the internal send action returns: a sender result, or `skip` when the
+ * delivery is no longer queued. An `invalid` answer also carries the
+ * `addressHash` the job sent to, so a device whose address changed since is
+ * not invalidated.
+ */
+export const deliverOutcome = v.union(
+  sendResult,
+  v.object({
+    status: v.literal("invalid"),
+    code: v.optional(v.string()),
+    httpStatus: v.optional(v.number()),
+    invalidSince: v.optional(v.number()),
+    addressHash: v.string(),
+  }),
+  v.object({ status: v.literal("skip") }),
+);
 /** Send action outcome. */
 export type DeliverOutcome = Infer<typeof deliverOutcome>;
 

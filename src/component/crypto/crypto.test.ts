@@ -29,6 +29,13 @@ describe("codec", () => {
     expect(base64Decode("abcde")).toBeNull();
   });
 
+  test("padding of the wrong length decodes instead of throwing", () => {
+    expect(base64Decode("APv/AQI==")).toEqual(new Uint8Array([0, 251, 255, 1, 2]));
+    expect(base64Decode("APv/AQ=")).toEqual(new Uint8Array([0, 251, 255, 1]));
+    expect(base64Decode(`B${"A".repeat(86)}==`)).toHaveLength(65);
+    expect(base64Decode("abcde==")).toBeNull();
+  });
+
   test("text, hex, concat and hashing helpers", async () => {
     expect(fromUtf8(utf8("héllo"))).toBe("héllo");
     expect(byteLength("é")).toBe(2);
