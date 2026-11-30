@@ -47,7 +47,7 @@ delivery to real devices is not verified yet.
 
 ### Changed
 
-Compared with the first canary (`0.1.0-canary.8208055`, npm `latest`):
+Compared with the first canary (`0.1.0-canary.8208055`):
 
 - `engines.node` is now `>=20` (was `>=18`): `convex@1.47.0`, the lowest
   supported peer, needs Node 20. Use Node 20 or newer.
