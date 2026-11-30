@@ -68,3 +68,9 @@ Compared with the first canary (`0.1.0-canary.8208055`, npm `latest`):
   Convex cannot store (not printable ASCII, or starting with `$`). Before,
   Convex threw an error without a code. Use printable-ASCII `data` keys that do
   not start with `$`.
+- A dead-token answer for a send that was in flight while the app rotated its
+  token (same `installRef`) no longer marks the device invalid; the new token
+  stays `active`.
+- A Web Push key whose `=` padding has the wrong length no longer makes
+  `register` throw a raw `InvalidCharacterError`: the key is decoded, and one of
+  the wrong size is refused with `INVALID_ADDRESS`.

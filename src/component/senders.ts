@@ -25,7 +25,7 @@ export interface Job {
   options: PushContent["options"];
   overrides?: PushContent["overrides"];
   /** `reassigned`: the device moved to another subject after the message was sent. */
-  device: { status: "active" | "disabled" | "invalid"; address: DeviceAddress; reassigned: boolean } | null;
+  device: { status: "active" | "disabled" | "invalid"; address: DeviceAddress; addressHash: string; reassigned: boolean } | null;
 }
 
 /** Everything a sender needs besides the job. */

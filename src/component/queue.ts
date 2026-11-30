@@ -347,7 +347,7 @@ export async function applyOutcome(ctx: MutationCtx, deliveryId: Id<"deliveries"
   if (!delivery || outcome.status === "skip") return;
   const code = outcome.status === "sent" ? undefined : clip(outcome.code);
   if (delivery.status !== "queued") {
-    if (outcome.status === "invalid") await invalidateDevice(ctx, delivery, code ?? "INVALID", outcome.invalidSince);
+    if (outcome.status === "invalid") await invalidateDevice(ctx, delivery, code ?? "INVALID", outcome);
     return;
   }
   const message = await ctx.db.get("messages", delivery.messageId);
@@ -368,7 +368,7 @@ export async function applyOutcome(ctx: MutationCtx, deliveryId: Id<"deliveries"
       break;
     }
     case "invalid": {
-      await recordInvalid(ctx, delivery, message, { ...base, code: code ?? "INVALID", invalidSince: outcome.invalidSince });
+      await recordInvalid(ctx, delivery, message, { ...base, code: code ?? "INVALID" }, outcome);
       break;
     }
     case "failed": {
@@ -393,19 +393,23 @@ export async function applyOutcome(ctx: MutationCtx, deliveryId: Id<"deliveries"
   await scheduleScrub(ctx, message);
 }
 
+/** Where an `invalid` answer came from: Apple's 410 timestamp and the address the job sent to. */
+interface InvalidAnswer {
+  invalidSince?: number;
+  addressHash?: string;
+}
+
 /**
  * Mark the delivery's device invalid, unless it registered again after the
- * provider says the address stopped working (Apple's 410 timestamp).
+ * provider says the address stopped working (Apple's 410 timestamp), or now
+ * holds another address than the one the job sent to (a rotated token).
  */
-async function invalidateDevice(
-  ctx: MutationCtx,
-  delivery: Doc<"deliveries">,
-  code: string,
-  invalidSince: number | undefined,
-): Promise<void> {
+async function invalidateDevice(ctx: MutationCtx, delivery: Doc<"deliveries">, code: string, answer: InvalidAnswer): Promise<void> {
   const device = await ctx.db.get("devices", delivery.deviceId);
+  const { invalidSince, addressHash } = answer;
   const registeredSince = invalidSince !== undefined && device !== null && device.lastSeenAt > invalidSince;
-  if (device?.status === "active" && !registeredSince) {
+  const rotated = addressHash !== undefined && device !== null && device.addressHash !== addressHash;
+  if (device?.status === "active" && !registeredSince && !rotated) {
     await ctx.db.patch("devices", device._id, { status: "invalid", invalidCode: code });
   }
 }
@@ -414,9 +418,10 @@ async function recordInvalid(
   ctx: MutationCtx,
   delivery: Doc<"deliveries">,
   message: Doc<"messages">,
-  info: { attempts: number; updatedAt: number; httpStatus?: number; code: string; invalidSince?: number },
+  info: { attempts: number; updatedAt: number; httpStatus?: number; code: string },
+  answer: InvalidAnswer,
 ): Promise<void> {
-  const { code, invalidSince, ...base } = info;
+  const { code, ...base } = info;
   const device = await ctx.db.get("devices", delivery.deviceId);
   if (device && delivery.platform === "apns" && BREAKER_CODES.has(code)) {
     const breaker = await limiter.limit(ctx, "badDeviceToken", { key: device.appRef });
@@ -428,6 +433,6 @@ async function recordInvalid(
     }
   }
   const done = await setDelivery(ctx, delivery, { ...base, status: "invalid", errorCode: code });
-  await invalidateDevice(ctx, delivery, code, invalidSince);
+  await invalidateDevice(ctx, delivery, code, answer);
   await finishDelivery(ctx, done, message);
 }
