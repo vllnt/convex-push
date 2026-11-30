@@ -24,7 +24,7 @@ Thrown errors are `ConvexError` with `data.code`; failed deliveries carry `error
 pnpm add @vllnt/convex-push@canary convex
 ```
 
-Use the `canary` tag until 0.1.0 is released: npm `latest` still points at an older first canary build.
+Use the `canary` tag until 0.1.0 is released.
 
 ## Quick start
 

@@ -2,7 +2,7 @@
 
 > Convex component that sends push notifications from your backend straight to APNs, FCM and Web Push, with a device registry, retries and no relay service.
 
-Install: `pnpm add @vllnt/convex-push@canary convex`. Use the `canary` tag until 0.1.0 is released: npm `latest` still points at an older first canary build. Requires `convex@^1.47.0` (component environment variables) and runs in the Convex default runtime. Keys (Apple `.p8`, Firebase service account, VAPID pair) are component env bound at mount, never function arguments. Version 0.1.0 is a canary: senders are tested against recorded provider responses, not real devices.
+Install: `pnpm add @vllnt/convex-push@canary convex`. Use the `canary` tag until 0.1.0 is released. Requires `convex@^1.47.0` (component environment variables) and runs in the Convex default runtime. Keys (Apple `.p8`, Firebase service account, VAPID pair) are component env bound at mount, never function arguments. Version 0.1.0 is a canary: senders are tested against recorded provider responses, not real devices.
 
 For coding agents: this file, `README.md`, `docs/API.md`, `CHANGELOG.md` and the TypeScript `src/` ship in `node_modules/@vllnt/convex-push/` and match the installed version. Read them before writing code against this package.
 
