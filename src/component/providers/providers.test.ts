@@ -152,6 +152,14 @@ describe("payload builders", () => {
     expect(parseRawJson("{bad")).toBeNull();
     expect(parseRawJson(`{"a":"${"x".repeat(5000)}"}`)).toBeNull();
     expect(deepMerge({ a: { b: 1, c: 2 }, d: [1] }, { a: { b: 3 }, d: [2], e: null })).toEqual({ a: { b: 3, c: 2 }, d: [2], e: null });
+    // `__proto__` is dropped and changes neither the prototype nor how later keys merge;
+    // keys named like other Object.prototype members are merged as plain keys.
+    const merged = deepMerge(
+      { a: 1, toString: { x: 1 } },
+      parseRawJson('{"__proto__":{"b":2,"extra":{"p":1}},"constructor":{"c":3},"toString":{"y":2},"extra":{"q":2}}')!,
+    );
+    expect(Object.getPrototypeOf(merged)).toBe(Object.prototype);
+    expect(JSON.stringify(merged)).toBe('{"a":1,"toString":{"x":1,"y":2},"constructor":{"c":3},"extra":{"q":2}}');
     expect(isSilent({ title: "", body: "" })).toBe(true);
     expect(isSilent({ body: "x" })).toBe(false);
   });

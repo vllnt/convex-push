@@ -301,9 +301,13 @@ export async function enqueueMessage(
   await Promise.all(
     devices.map(async (device) => {
       const planned = planDelivery(device, silent, apps, providers, paused);
-      const fuse = planned.status === "queued" ? await limiter.limit(ctx, "device", { key: device._id, reserve: true }) : null;
-      const retryAfter = fuse?.retryAfter ?? 0;
-      const plan: Plan = now + retryAfter >= expiresAt ? { ...planned, status: "failed", errorCode: "TTL_EXPIRED" } : planned;
+      // Check the fuse first and take a slot only for a delivery that is queued,
+      // so one that fails TTL_EXPIRED does not hold the device's capacity.
+      const fuse = planned.status === "queued" ? await limiter.check(ctx, "device", { key: device._id, reserve: true }) : null;
+      const expired = now + (fuse?.retryAfter ?? 0) >= expiresAt;
+      const plan: Plan = expired ? { ...planned, status: "failed", errorCode: "TTL_EXPIRED" } : planned;
+      const taken = plan.status === "queued" ? await limiter.limit(ctx, "device", { key: device._id, reserve: true }) : null;
+      const retryAfter = taken?.retryAfter ?? 0;
       const platform = device.address.platform;
       const deliveryId = await ctx.db.insert("deliveries", {
         messageId,

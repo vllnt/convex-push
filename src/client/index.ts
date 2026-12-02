@@ -168,7 +168,7 @@ export class Push {
    * @throws `UNKNOWN_APP` when `appRef` is not in `apps`; `PLATFORM_MISMATCH` when the address does not fit the app.
    */
   async register(ctx: RunMutationCtx, args: RegisterArgs): Promise<{ deviceId: string; created: boolean }> {
-    const app = this.options.apps[args.appRef];
+    const app = Object.hasOwn(this.options.apps, args.appRef) ? this.options.apps[args.appRef] : undefined;
     if (!app) return clientError("UNKNOWN_APP", `appRef "${args.appRef}" is not configured`);
     const fits =
       app.platform === args.address.platform &&

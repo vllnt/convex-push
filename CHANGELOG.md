@@ -74,3 +74,13 @@ Compared with the first canary (`0.1.0-canary.8208055`):
 - A Web Push key whose `=` padding has the wrong length no longer makes
   `register` throw a raw `InvalidCharacterError`: the key is decoded, and one of
   the wrong size is refused with `INVALID_ADDRESS`.
+- A delivery that the per-device fuse fails at once with `TTL_EXPIRED` no
+  longer uses up one of that device's 60 sends per minute. Before, sending
+  short-TTL messages to one device faster than that delayed later messages to
+  it for every message that was never sent.
+- `register` throws `UNKNOWN_APP` for an `appRef` such as `toString`,
+  `constructor` or `__proto__` that is not a key of `apps`. Before, it threw
+  `PLATFORM_MISMATCH`.
+- A `__proto__` key in a `rawJson` override no longer changes how its other
+  keys merge. Before, keys inside it could be merged into a later key of the
+  same name. The `__proto__` key itself is still dropped from the payload.
