@@ -103,7 +103,9 @@ a consumer asks for a web subscription helper.
 - No `as` assertions, no `any`, TSDoc on exports.
 - 100% test coverage is BLOCKING (`vitest.config.mts` thresholds).
 - Runtime deps: `@convex-dev/workpool`, `@convex-dev/rate-limiter`,
-  `@vllnt/logger`, and `convex-helpers` (a required peer of workpool).
+  `@vllnt/logger`, and `convex-helpers` (a required peer of workpool). Keep
+  `convex-helpers` on a version whose `convex` peer covers the whole `convex`
+  peer range here (`pnpm test:package` installs the lowest one).
 - Dependency updates are a manual pass under the 7-day release-age rule in
   `pnpm-workspace.yaml` (`@vllnt/*` excluded); there is no update bot.
 - Tests generate keys at run time (`src/testing/fixtures.ts`). Never
