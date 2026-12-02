@@ -39,7 +39,7 @@ delivery to real devices is not verified yet.
   default).
 - `@vllnt/convex-push/test` `register()` helper for `convex-test`.
 - Runtime dependencies: `@convex-dev/workpool` ^0.5.0, `@convex-dev/rate-limiter`
-  ^0.4.3, `convex-helpers` ^0.1.136 and `@vllnt/logger` ^0.1.2; peer `convex`
+  ^0.4.3, `convex-helpers` 0.1.136 and `@vllnt/logger` ^0.2.0; peer `convex`
   ^1.47.0.
 - Docs shipped in the package for people and coding agents: `README.md` (quick
   start, errors and fixes, limits), `docs/API.md` (full reference), `llms.txt`
@@ -51,7 +51,10 @@ Compared with the first canary (`0.1.0-canary.8208055`):
 
 - `engines.node` is now `>=20` (was `>=18`): `convex@1.47.0`, the lowest
   supported peer, needs Node 20. Use Node 20 or newer.
-- `convex-helpers` is now `^0.1.136` (was `^0.1.127`).
+- `convex-helpers` is now pinned to `0.1.136` (was `^0.1.127`). `0.1.137`
+  needs `convex` ^1.49.0, so with `convex` 1.47 or 1.48 it failed to
+  type-check (`VFunction` missing from `convex/values`). The `convex` peer
+  range stays `^1.47.0`.
 - `@vllnt/logger` is now `^0.2.0` (was `^0.1.2`). The component logs only ids,
   platforms, counts and codes, so its log lines do not change.
 - Internal: a canary is published on every push to `main`; CI runs the package
@@ -74,3 +77,13 @@ Compared with the first canary (`0.1.0-canary.8208055`):
 - A Web Push key whose `=` padding has the wrong length no longer makes
   `register` throw a raw `InvalidCharacterError`: the key is decoded, and one of
   the wrong size is refused with `INVALID_ADDRESS`.
+- A delivery that the per-device fuse fails at once with `TTL_EXPIRED` no
+  longer uses up one of that device's 60 sends per minute. Before, sending
+  short-TTL messages to one device faster than that delayed later messages to
+  it for every message that was never sent.
+- `register` throws `UNKNOWN_APP` for an `appRef` such as `toString`,
+  `constructor` or `__proto__` that is not a key of `apps`. Before, it threw
+  `PLATFORM_MISMATCH`.
+- A `__proto__` key in a `rawJson` override no longer changes how its other
+  keys merge. Before, keys inside it could be merged into a later key of the
+  same name. The `__proto__` key itself is still dropped from the payload.

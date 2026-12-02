@@ -23,7 +23,7 @@ importers:
         specifier: ^0.2.0
         version: 0.2.0
       convex-helpers:
-        specifier: ^0.1.136
+        specifier: 0.1.136
         version: 0.1.136(@typescript/typescript6@6.0.2)(convex@1.51.0)(prettier@3.10.1)(zod@4.6.7)
     devDependencies:
       '@edge-runtime/vm':

@@ -202,7 +202,8 @@ device's `appRef` is not in `apps`, or no longer matches),
 `PROVIDER_NOT_CONFIGURED` (keys or custom sender missing),
 `SILENT_NOT_SUPPORTED` (silent Web Push), `APP_PAUSED` (APNs burst breaker
 open) and `TTL_EXPIRED` (the per-device fuse would delay the send past
-expiry). A device over 60 sends per minute is delayed, not refused.
+expiry). A device over 60 sends per minute is delayed, not refused. A
+delivery that ends at once uses none of the device's 60 sends.
 
 ### sendBatch
 

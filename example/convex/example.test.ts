@@ -227,6 +227,9 @@ describe("device registry", () => {
     const reg = (appRef: string, address: Parameters<typeof t.mutation<typeof api.example.registerDevice>>[1]["address"], extra = {}) =>
       t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef, address, ...extra });
     await expect(reg("watch", apns(1))).rejects.toThrow(/UNKNOWN_APP|not configured/);
+    for (const appRef of ["toString", "constructor", "__proto__", "hasOwnProperty"]) {
+      await expect(reg(appRef, apns(1))).rejects.toThrow(/UNKNOWN_APP|not configured/);
+    }
     await expect(reg("ios", fcm(1))).rejects.toThrow(/does not fit/);
     await expect(reg("desktop", { platform: "custom", provider: "other", address: "x" })).rejects.toThrow(/does not fit/);
     await expect(reg("android", { platform: "fcm", token: "has space" })).rejects.toThrow(/without whitespace/);
@@ -663,6 +666,26 @@ describe("retries, expiry and dead devices", () => {
       ["TTL_EXPIRED", undefined],
     ]);
   });
+
+  test("a send that fails TTL_EXPIRED does not use up the device's send capacity", async () => {
+    const t = setup();
+    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
+    // 89 of these are queued (60 now, 29 within the 30 s window of ttlSeconds 0); 2 fail TTL_EXPIRED.
+    await t.mutation(api.example.sendBatch, { subjectRefs: Array.from({ length: 91 }, () => "u1"), title: "a", ttlSeconds: 0 });
+    const more = await t.mutation(api.example.sendBatch, { subjectRefs: Array.from({ length: 100 }, () => "u1"), title: "b", ttlSeconds: 0 });
+    const codes = await Promise.all(more.map(async (r) => (await statusOf(t, r.messageId)).deliveries[0]?.errorCode));
+    const expired = codes.filter((code) => code === "TTL_EXPIRED").length;
+    expect(expired).toBeGreaterThanOrEqual(98);
+    // Only queued sends hold capacity (one per second past the first 60), so
+    // the next send waits about 30 s, not 30 s more for every expired one.
+    const queued = 89 + 100 - expired;
+    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "c" });
+    const delivery = (await statusOf(t, sent.messageId)).deliveries[0];
+    expect(delivery?.status).toBe("queued");
+    expect((delivery?.nextAttemptAt ?? 0) - Date.now()).toBeGreaterThan((queued - 60) * 1000);
+    expect((delivery?.nextAttemptAt ?? 0) - Date.now()).toBeLessThanOrEqual((queued - 59) * 1000);
+  });
+
 });
 
 describe("extension points", () => {
