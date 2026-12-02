@@ -30,7 +30,7 @@ function respond(host: string, ...items: Item[]): void {
 function defaultResponse(url: URL): Response {
   if (url.host === "oauth2.googleapis.com") return Response.json({ access_token: ACCESS_TOKEN, expires_in: 3600 });
   if (url.host === "fcm.googleapis.com") return Response.json({ name: "projects/demo/messages/1" });
-  if (url.host.endsWith("push.apple.com")) return new Response("", { status: 200, headers: { "apns-id": "apns-1" } });
+  if (url.host === "api.push.apple.com" || url.host === "api.sandbox.push.apple.com") return new Response("", { status: 200, headers: { "apns-id": "apns-1" } });
   if (url.host === "push.example") return new Response("", { status: 201, headers: { location: "https://push.example/m/1" } });
   return new Response("", { status: 200, headers: { "x-message-id": "hook-1" } });
 }
