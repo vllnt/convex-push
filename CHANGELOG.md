@@ -81,5 +81,6 @@ Compared with the first canary (`0.1.0-canary.8208055`):
 - `register` throws `UNKNOWN_APP` for an `appRef` such as `toString`,
   `constructor` or `__proto__` that is not a key of `apps`. Before, it threw
   `PLATFORM_MISMATCH`.
-- A `rawJson` override with a key such as `__proto__` or `toString` is merged
-  as a plain key. Before, a `__proto__` key was dropped from the payload.
+- A `__proto__` key in a `rawJson` override no longer changes how its other
+  keys merge. Before, keys inside it could be merged into a later key of the
+  same name. The `__proto__` key itself is still dropped from the payload.

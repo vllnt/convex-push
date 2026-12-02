@@ -63,11 +63,11 @@ export function parseRawJson(raw: string | undefined): JsonObject | null | undef
 export function deepMerge(target: JsonObject, source: JsonObject): JsonObject {
   const out: JsonObject = { ...target };
   for (const [key, value] of Object.entries(source)) {
-    // Own keys only: a key such as `__proto__` or `toString` must not read or
-    // replace an Object.prototype member.
+    // A `__proto__` key is dropped, as before: assigning it would replace the
+    // prototype. Other keys merge only with an own key, never an inherited one.
+    if (key === "__proto__") continue;
     const current = Object.hasOwn(out, key) ? out[key] : undefined;
-    const merged = isJsonObject(current) && isJsonObject(value) ? deepMerge(current, value) : value;
-    Object.defineProperty(out, key, { value: merged, enumerable: true, writable: true, configurable: true });
+    out[key] = isJsonObject(current) && isJsonObject(value) ? deepMerge(current, value) : value;
   }
   return out;
 }
