@@ -779,9 +779,11 @@ describe("provider tokens and secrets", () => {
   test("one cached APNs token serves many sends; ExpiredProviderToken mints a new one", async () => {
     const t = setup();
     const ios = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "ios", address: apns(1) });
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "ios-dev", address: apns(2) });
-    await t.mutation(api.example.send, { subjectRef: "u1", title: "1" });
+    const iosDev = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "ios-dev", address: apns(2) });
+    const first = await t.mutation(api.example.send, { subjectRef: "u1", title: "1" });
     await drain(t);
+    const sandbox = (await statusOf(t, first.messageId)).deliveries.find((d) => d.deviceId === iosDev.deviceId);
+    expect(sandbox).toMatchObject({ status: "sent", providerMessageId: "apns-1" });
     await t.mutation(api.example.send, { subjectRef: "u1", title: "2" });
     await drain(t);
     const auth = calls.map((c) => new Headers(c.init.headers).get("authorization"));
