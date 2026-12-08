@@ -1,4 +1,8 @@
-import { PROVIDER_REQUEST_TIMEOUT_MS, RETRY_BASE_DELAY_MS, RETRY_MAX_DELAY_MS } from "../../shared.js";
+import {
+  PROVIDER_REQUEST_TIMEOUT_MS,
+  RETRY_BASE_DELAY_MS,
+  RETRY_MAX_DELAY_MS,
+} from "../../shared.js";
 import type { SendResult } from "../validators.js";
 
 /** Bounds applied to any provider-supplied delay: one second to one day. */
@@ -11,10 +15,15 @@ const MAX_DELAY_MS = 86_400_000;
  * @param now - Current time in ms.
  * @returns The delay in ms, clamped to one second..one day, or `undefined`.
  */
-export function parseRetryAfter(value: null | string, now: number): number | undefined {
+export function parseRetryAfter(
+  value: null | string,
+  now: number,
+): number | undefined {
   if (!value) return undefined;
   const trimmed = value.trim();
-  const ms = /^\d+$/.test(trimmed) ? Number(trimmed) * 1000 : Date.parse(trimmed) - now;
+  const ms = /^\d+$/.test(trimmed)
+    ? Number(trimmed) * 1000
+    : Date.parse(trimmed) - now;
   if (Number.isNaN(ms)) return undefined;
   return clampDelay(ms);
 }
@@ -34,11 +43,22 @@ export function clampDelay(ms: number): number {
  * @returns The delay in ms.
  */
 export function backoffDelay(attempts: number): number {
-  return Math.min(RETRY_BASE_DELAY_MS * 2 ** Math.max(attempts - 1, 0), RETRY_MAX_DELAY_MS);
+  return Math.min(
+    RETRY_BASE_DELAY_MS * 2 ** Math.max(attempts - 1, 0),
+    RETRY_MAX_DELAY_MS,
+  );
 }
 
+/** What a provider answered: HTTP status, headers and the parsed JSON body. */
+export type ProviderAnswer = {
+  body: unknown;
+  headers: Headers;
+  status: number;
+};
+
 /** A response, or the retry result a network failure maps to. */
-export type HttpOutcome = { ok: false; result: SendResult } | { ok: true; response: Response };
+export type HttpOutcome =
+  { ok: false; result: SendResult } | { ok: true; response: Response };
 
 /**
  * POST to a provider with a time limit. Redirects are not followed (the 3xx is
@@ -49,16 +69,29 @@ export type HttpOutcome = { ok: false; result: SendResult } | { ok: true; respon
  * @param init - Method, headers and body.
  * @returns The response, or a retry result.
  */
-export async function providerFetch(url: string, init: RequestInit): Promise<HttpOutcome> {
+export async function providerFetch(
+  url: string,
+  init: RequestInit,
+): Promise<HttpOutcome> {
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort();
   }, PROVIDER_REQUEST_TIMEOUT_MS);
   try {
-    return { ok: true, response: await fetch(url, { ...init, redirect: "manual", signal: controller.signal }) };
+    return {
+      ok: true,
+      response: await fetch(url, {
+        ...init,
+        redirect: "manual",
+        signal: controller.signal,
+      }),
+    };
   } catch (error) {
     const timedOut = error instanceof Error && error.name === "AbortError";
-    return { ok: false, result: { status: "retry", code: timedOut ? "TIMEOUT" : "NETWORK_ERROR" } };
+    return {
+      ok: false,
+      result: { code: timedOut ? "TIMEOUT" : "NETWORK_ERROR", status: "retry" },
+    };
   } finally {
     clearTimeout(timer);
   }

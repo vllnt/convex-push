@@ -11,6 +11,7 @@
 //    docs/API.md type-checks in a stub Convex host; the README's test example
 //    runs under vitest.
 import { execFileSync, spawn } from "node:child_process";
+import console from "node:console";
 import {
   existsSync,
   mkdirSync,
@@ -22,6 +23,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
+import { clearTimeout, setTimeout } from "node:timers";
 
 import {
   checkDocumentation,
@@ -31,7 +33,7 @@ import {
 
 const root = process.cwd();
 const metadata = JSON.parse(readFileSync("package.json", "utf8"));
-const { name, version, packageManager } = metadata;
+const { name, packageManager, version } = metadata;
 if (typeof name !== "string" || typeof version !== "string")
   throw new Error("invalid package metadata");
 if (
@@ -83,225 +85,273 @@ const output = execFileSync("pnpm", ["pack", "--dry-run", "--json"], {
   encoding: "utf8",
   timeout: 3 * MINUTE,
 });
-const packed = new Set(JSON.parse(output).files.map((file) => file.path));
-
-const errors = [];
-for (const path of REQUIRED) {
-  if (!packed.has(path)) errors.push(`missing from tarball: ${path}`);
-}
-for (const path of packed) {
-  if (FORBIDDEN.some((pattern) => pattern.test(path)))
-    errors.push(`must not ship: ${path}`);
-}
-for (const [, target] of readFileSync("llms.txt", "utf8").matchAll(
-  /\]\(([^)\s]+)\)/g,
-)) {
-  const blob = REPO_BLOB.exec(target);
-  if (blob && packed.has(blob[1])) {
-    errors.push(`llms.txt: ${target} ships in the tarball; link ./${blob[1]}`);
-  }
-  if (/^[a-z]+:/i.test(target) || target.startsWith("#")) continue;
-  const path = target.split("#")[0].replace(/^\.\//, "");
-  if (!packed.has(path))
-    errors.push(`llms.txt: ${target} is not in the tarball`);
-}
-if (errors.length > 0) {
-  for (const error of errors) console.error(`FAIL ${error}`);
-  process.exit(1);
-}
-console.log(
-  `OK    package: ${packed.size} files, required files present, llms.txt links resolve`,
-);
-
-// --- 2. Install and use the packed tarball --------------------------------
-const tarball = `${name.replace("@", "").replace("/", "-")}-${version}.tgz`;
-const temporary = mkdtempSync(join(tmpdir(), "push-consumer-"));
-const cleanup = () =>
-  rmSync(temporary, { force: true, recursive: true, maxRetries: 3 });
-const GRACE_MS = 5000;
-/** @param {number} pid @param {NodeJS.Signals} signal */
-const killGroup = (pid, signal) => {
-  try {
-    process.kill(-pid, signal);
-  } catch (error) {
-    // ESRCH: the group is already gone.
-    if (error?.code !== "ESRCH") console.warn(`could not signal process group ${pid}: ${error}`);
-  }
-};
-/** The running child: `stop` signals its process group and settles once it is gone. */
-/** @type {{ stop: (reason: string, signal: NodeJS.Signals) => void } | undefined} */
-let active;
-/** Exit code once SIGINT or SIGTERM arrived. */
-/** @type {number | undefined} */
-let interrupted;
-// Children run in their own process group (they do not get the terminal's
-// Ctrl-C), so these handlers forward the signal to the whole group.
-for (const [signal, code] of /** @type {const} */ ([
-  ["SIGINT", 130],
-  ["SIGTERM", 143],
-])) {
-  process.on(signal, () => {
-    if (interrupted !== undefined) return;
-    interrupted = code;
-    if (active) active.stop(`stopped by ${signal}`, signal);
-    else {
-      cleanup();
-      process.exit(code);
-    }
-  });
-}
 /**
- * Run a command in its own process group. On its time limit or a signal the
- * whole group gets SIGTERM (or the signal), then SIGKILL after GRACE_MS.
- * Whatever is left in the group is killed once the leader exits, however it
- * exited, so a hang cannot block and a leftover process cannot leak.
- * @param {string} command @param {string[]} args @param {number} minutes
- * @returns {Promise<void>}
+ * The file paths `pnpm pack --json` lists.
+ * @param {string} json - The command's output.
+ * @returns {string[]} The paths.
  */
-const run = (command, args, minutes, cwd = temporary) =>
-  new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
-      cwd,
-      stdio: "inherit",
-      detached: true,
+const packedPaths = (json) => {
+  /** @type {unknown} */
+  const parsed = JSON.parse(json);
+  /** @type {unknown[]} */
+  const files =
+    typeof parsed === "object" &&
+    parsed !== null &&
+    "files" in parsed &&
+    Array.isArray(parsed.files)
+      ? parsed.files
+      : [];
+  return files.map((file) =>
+    typeof file === "object" && file !== null && "path" in file
+      ? String(file.path)
+      : "",
+  );
+};
+const packed = new Set(packedPaths(output));
+
+/** @type {string[]} */
+const errors = [];
+REQUIRED.filter((path) => !packed.has(path)).forEach((path) => {
+  errors.push(`missing from tarball: ${path}`);
+});
+[...packed]
+  .filter((path) => FORBIDDEN.some((pattern) => pattern.test(path)))
+  .forEach((path) => {
+    errors.push(`must not ship: ${path}`);
+  });
+[...readFileSync("llms.txt", "utf8").matchAll(/\]\(([^)\s]+)\)/g)]
+  .map(([, target = ""]) => target)
+  .forEach((target) => {
+    const blob = REPO_BLOB.exec(target)?.[1];
+    if (blob !== undefined && packed.has(blob)) {
+      errors.push(`llms.txt: ${target} ships in the tarball; link ./${blob}`);
+    }
+    if (/^[a-z]+:/i.test(target) || target.startsWith("#")) return;
+    const path = (target.split("#")[0] ?? "").replace(/^\.\//, "");
+    if (!packed.has(path))
+      errors.push(`llms.txt: ${target} is not in the tarball`);
+  });
+
+if (errors.length > 0) {
+  errors.forEach((error) => {
+    console.error(`FAIL ${error}`);
+  });
+  process.exitCode = 1;
+} else {
+  console.info(
+    `OK    package: ${packed.size} files, required files present, llms.txt links resolve`,
+  );
+
+  // --- 2. Install and use the packed tarball --------------------------------
+  const tarball = `${name.replace("@", "").replace("/", "-")}-${version}.tgz`;
+  const temporary = mkdtempSync(join(tmpdir(), "push-consumer-"));
+  const cleanup = () => {
+    rmSync(temporary, { force: true, maxRetries: 3, recursive: true });
+  };
+  const GRACE_MS = 5000;
+  /** @param {number} pid @param {NodeJS.Signals} signal */
+  const killGroup = (pid, signal) => {
+    try {
+      process.kill(-pid, signal);
+    } catch (error) {
+      // ESRCH: the group is already gone.
+      if (error?.code !== "ESRCH")
+        console.warn(`could not signal process group ${pid}: ${String(error)}`);
+    }
+  };
+  /** The running child: `stop` signals its process group and settles once the group exits. */
+  /** @type {{ stop: (reason: string, signal: NodeJS.Signals) => void } | undefined} */
+  let active;
+  /** Exit code once SIGINT or SIGTERM arrived. */
+  /** @type {number | undefined} */
+  let interrupted;
+  // Children run in their own process group (they do not get the terminal's
+  // Ctrl-C), so these handlers forward the signal to the whole group.
+  /** @type {[NodeJS.Signals, number][]} */
+  const signals = [
+    ["SIGINT", 130],
+    ["SIGTERM", 143],
+  ];
+  signals.forEach(([signal, code]) => {
+    process.on(signal, () => {
+      if (interrupted !== undefined) return;
+      interrupted = code;
+      if (active) active.stop(`stopped by ${signal}`, signal);
+      else {
+        cleanup();
+        process.exit(code);
+      }
     });
+  });
+  /**
+   * Time limit and signal forwarding for one child. `stop` signals the child's
+   * process group, then sends SIGKILL after GRACE_MS.
+   * @param {import("node:child_process").ChildProcess} child
+   * @param {number} minutes
+   */
+  const guardChild = (child, minutes) => {
     /** @type {string | undefined} */
     let stopped;
     /** @type {NodeJS.Timeout | undefined} */
     let force;
-    const stop = (
-      /** @type {string} */ reason,
-      /** @type {NodeJS.Signals} */ signal,
-    ) => {
+    /** @param {string} reason @param {NodeJS.Signals} signal */
+    const stop = (reason, signal) => {
       if (stopped !== undefined || child.pid === undefined) return;
       stopped = reason;
-      killGroup(child.pid, signal);
       const pid = child.pid;
-      force = setTimeout(() => killGroup(pid, "SIGKILL"), GRACE_MS);
+      killGroup(pid, signal);
+      force = setTimeout(() => {
+        killGroup(pid, "SIGKILL");
+      }, GRACE_MS);
     };
-    const limit = setTimeout(
-      () => stop(`timed out after ${minutes} min`, "SIGTERM"),
-      minutes * MINUTE,
-    );
+    const limit = setTimeout(() => {
+      stop(`timed out after ${minutes} min`, "SIGTERM");
+    }, minutes * MINUTE);
     active = { stop };
-    const settle = () => {
-      clearTimeout(limit);
-      clearTimeout(force);
-      active = undefined;
+    return {
+      settle: () => {
+        clearTimeout(limit);
+        clearTimeout(force);
+        active = undefined;
+      },
+      stopped: () => stopped,
     };
-    child.once("error", (error) => {
-      settle();
-      reject(error);
+  };
+  /**
+   * Run a command in its own process group. On its time limit or a signal the
+   * whole group gets SIGTERM (or the signal), then SIGKILL after GRACE_MS.
+   * Whatever is left in the group is killed once the leader exits, whatever its
+   * exit, so a hang cannot block and a leftover process cannot leak.
+   * @param {string} command
+   * @param {string[]} commandArguments
+   * @param {{ cwd?: string, minutes: number }} limits
+   * @returns {Promise<void>}
+   */
+  const run = (command, commandArguments, { cwd = temporary, minutes }) =>
+    new Promise((resolve, reject) => {
+      const child = spawn(command, commandArguments, {
+        cwd,
+        detached: true,
+        stdio: "inherit",
+      });
+      const guard = guardChild(child, minutes);
+      child.once("error", (error) => {
+        guard.settle();
+        reject(error);
+      });
+      child.once("exit", (code, signal) => {
+        guard.settle();
+        if (child.pid !== undefined) killGroup(child.pid, "SIGKILL");
+        const stopped = guard.stopped();
+        if (stopped === undefined && code === 0) resolve();
+        else
+          reject(
+            new Error(
+              `${command} ${commandArguments.join(" ")} failed (${stopped ?? signal ?? `exit ${String(code)}`})`,
+            ),
+          );
+      });
     });
-    child.once("exit", (code, signal) => {
-      settle();
-      if (child.pid !== undefined) killGroup(child.pid, "SIGKILL");
-      if (stopped === undefined && code === 0) resolve();
-      else
-        reject(
-          new Error(
-            `${command} ${args.join(" ")} failed (${stopped ?? signal ?? `exit ${code}`})`,
-          ),
-        );
+  /** @param {Record<string, string>} files */
+  const write = (files) => {
+    Object.entries(files).forEach(([path, text]) => {
+      mkdirSync(dirname(join(temporary, path)), { recursive: true });
+      writeFileSync(join(temporary, path), text);
     });
-  });
-/** @param {Record<string, string>} files */
-const write = (files) => {
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(temporary, path)), { recursive: true });
-    writeFileSync(join(temporary, path), text);
-  }
-};
-/** @param {"ESNext" | "NodeNext"} module @param {string[]} files */
-const typecheck = (module, files) =>
-  run(
-    "pnpm",
-    [
-      "exec",
-      "tsc",
-      "--noEmit",
-      "--strict",
-      "--module",
-      module,
-      "--moduleResolution",
-      module === "NodeNext" ? "NodeNext" : "Bundler",
-      "--target",
-      "ES2022",
-      "--lib",
-      "ES2023,DOM",
-      "--types",
-      "vite/client,node",
-      ...files,
-    ],
-    3,
-  );
+  };
+  /** @param {"ESNext" | "NodeNext"} module @param {string[]} files */
+  const typecheck = (module, files) =>
+    run(
+      "pnpm",
+      [
+        "exec",
+        "tsc",
+        "--noEmit",
+        "--strict",
+        "--module",
+        module,
+        "--moduleResolution",
+        module === "NodeNext" ? "NodeNext" : "Bundler",
+        "--target",
+        "ES2022",
+        "--lib",
+        "ES2023,DOM",
+        "--types",
+        "vite/client,node",
+        ...files,
+      ],
+      { minutes: 3 },
+    );
 
-try {
-  await run("pnpm", ["pack", "--pack-destination", temporary], 3, root);
-  write({
-    "package.json": JSON.stringify({
-      packageManager,
-      pnpm: { ignoredBuiltDependencies: ["esbuild"] },
-      private: true,
-      type: "module",
-    }),
-    // No lockfile here, so pnpm picks versions itself: the repo's release-age gate
-    // (pnpm 10 reads it from this file, not from package.json) applies as is.
-    "pnpm-workspace.yaml": releaseAge,
-  });
-  // Low end of the convex peer range; the test toolchain a consumer would use.
-  await run(
-    "pnpm",
-    [
-      "add",
-      join(temporary, tarball),
-      "convex@1.47.0",
-      "convex-test@0.0.73",
-      "typescript@5.9.3",
-      "vite@8.3.8",
-      "vitest@5.1.1",
-      "@edge-runtime/vm@5.0.0",
-      "@types/node@22.20.2",
-    ],
-    5,
-  );
+  try {
+    await run("pnpm", ["pack", "--pack-destination", temporary], {
+      cwd: root,
+      minutes: 3,
+    });
+    write({
+      "package.json": JSON.stringify({
+        packageManager,
+        pnpm: { ignoredBuiltDependencies: ["esbuild"] },
+        private: true,
+        type: "module",
+      }),
+      // No lockfile here, so pnpm picks versions itself: the repo's release-age gate
+      // (pnpm 10 reads it from this file, not from package.json) applies as is.
+      "pnpm-workspace.yaml": releaseAge,
+    });
+    // Low end of the convex peer range; the test toolchain a consumer would use.
+    await run(
+      "pnpm",
+      [
+        "add",
+        join(temporary, tarball),
+        "convex@1.47.0",
+        "convex-test@0.0.73",
+        "typescript@5.9.3",
+        "vite@8.3.8",
+        "vitest@5.1.1",
+        "@edge-runtime/vm@5.0.0",
+        "@types/node@22.20.2",
+      ],
+      { minutes: 5 },
+    );
 
-  // Agents read the bundled docs from node_modules, so they must install.
-  const installed = join(temporary, "node_modules", name);
-  const docs = [
-    "README.md",
-    "CHANGELOG.md",
-    "LICENSE",
-    "llms.txt",
-    "docs/API.md",
-  ];
-  const missing = docs.filter((file) => !existsSync(join(installed, file)));
-  if (missing.length > 0)
-    throw new Error(`installed package is missing ${missing.join(", ")}`);
+    // Agents read the bundled docs from node_modules, so they must install.
+    const installed = join(temporary, "node_modules", name);
+    const documents = [
+      "README.md",
+      "CHANGELOG.md",
+      "LICENSE",
+      "llms.txt",
+      "docs/API.md",
+    ];
+    const missing = documents.filter(
+      (file) => !existsSync(join(installed, file)),
+    );
+    if (missing.length > 0)
+      throw new Error(`installed package is missing ${missing.join(", ")}`);
 
-  // Docs contract on what consumers receive, then the doc examples in a stub host.
-  const examples = checkDocumentation(installed, temporary);
-  const docsHost = "docs-host";
-  const docsFiles = writeHost(
-    join(temporary, docsHost),
-    convexHost(installed, examples),
-    examples,
-  ).map((file) => join(docsHost, file));
-  console.log(
-    `OK    docs contract: ${examples.length} examples to compile`,
-  );
+    // Docs contract on what consumers receive, then the doc examples in a stub host.
+    const examples = checkDocumentation(installed, temporary);
+    const documentationHost = "docs-host";
+    const documentationFiles = writeHost(
+      join(temporary, documentationHost),
+      convexHost(installed, examples),
+      examples,
+    ).map((file) => join(documentationHost, file));
+    console.log(`OK    docs contract: ${examples.length} examples to compile`);
 
-  // Runtime entry points in plain Node. `./test` needs Vite and runs under vitest
-  // below. `./convex.config` calls `use()`, which throws outside the Convex runtime
-  // (also under vitest), so its runtime path is only resolved here, not executed,
-  // and the consumer type-checks it with `app.use(config)`. `./_generated/component`
-  // is types-only: when it gains a runtime path, that path must exist too.
-  await run(
-    "node",
-    [
-      "--input-type=module",
-      "-e",
-      `
+    // Runtime entry points in plain Node. `./test` needs Vite and runs under vitest
+    // below. `./convex.config` calls `use()`, which throws outside the Convex runtime
+    // (also under vitest), so its runtime path is only resolved here, not executed,
+    // and the consumer type-checks it with `app.use(config)`. `./_generated/component`
+    // is types-only: when it gains a runtime path, that path must exist too.
+    await run(
+      "node",
+      [
+        "--input-type=module",
+        "-e",
+        `
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 const runtime = { "${name}/convex.config": true, "${name}/convex.config.js": true, "${name}/_generated/component": false, "${name}/_generated/component.js": false };
@@ -320,30 +370,38 @@ const meta = (await import("${name}/package.json", { with: { type: "json" } })).
 if (typeof client.Push !== "function" || typeof client.deviceAddress !== "object" || meta.name !== "${name}")
   throw new Error("missing export");
 `,
-    ],
-    1,
-  );
+      ],
+      { minutes: 1 },
+    );
 
-  write({
-    "vitest.config.mts": `
-import { defineConfig } from "vitest/config";
-export default defineConfig({
-  test: { environment: "edge-runtime", server: { deps: { inline: ["convex-test", "${name}"] } } },
-});
+    write({
+      // Strict consumer: the client surface, both component type paths, the config.
+      "consumer.ts": `
+import { Push, deliveryEvent, type DeliveryEvent, type DeviceAddress, type PushOptions } from "${name}";
+import type { ComponentApi } from "${name}/_generated/component";
+import type { ComponentApi as ComponentApiJs } from "${name}/_generated/component.js";
+import config from "${name}/convex.config";
+import configJs from "${name}/convex.config.js";
+import { defineApp } from "convex/server";
+declare const component: ComponentApi;
+const sameApi: ComponentApiJs = component;
+const options: PushOptions = { apps: { ios: { platform: "apns", topic: "com.example.app", environment: "production" } } };
+const push = new Push(sameApi, options);
+const address: DeviceAddress = { platform: "apns", token: "t" };
+const app = defineApp();
+app.use(config);
+app.use(configJs, { name: "pushPartner" });
+export const describe = (event: DeliveryEvent): string => event.status;
+void push; void address; void deliveryEvent;
 `,
-    "convex/schema.ts": `
-import { defineSchema, defineTable } from "convex/server";
-import { v } from "convex/values";
-export default defineSchema({ notes: defineTable({ body: v.string() }) });
-`,
-    // The part of `convex codegen` output the test needs: one mount of the component.
-    "convex/_generated/api.ts": `
+      // The part of `convex codegen` output the test needs: one mount of the component.
+      "convex/_generated/api.ts": `
 import type { ComponentApi } from "${name}/_generated/component";
 import { componentsGeneric } from "convex/server";
 export const components = componentsGeneric() as unknown as { push: ComponentApi };
 `,
-    // register(t) at runtime beside a host table, then a real call through the client.
-    "convex/host.test.ts": `
+      // register(t) at runtime beside a host table, then a real call through the client.
+      "convex/host.test.ts": `
 /// <reference types="vite/client" />
 import { Push } from "${name}";
 import { register } from "${name}/test";
@@ -369,27 +427,13 @@ test("the installed package mounts beside a host table and registers a device", 
   expect(notes.map((note) => note.body)).toEqual(["host row"]);
 });
 `,
-    // Strict consumer: the client surface, both component type paths, the config.
-    "consumer.ts": `
-import { Push, deliveryEvent, type DeliveryEvent, type DeviceAddress, type PushOptions } from "${name}";
-import type { ComponentApi } from "${name}/_generated/component";
-import type { ComponentApi as ComponentApiJs } from "${name}/_generated/component.js";
-import config from "${name}/convex.config";
-import configJs from "${name}/convex.config.js";
-import { defineApp } from "convex/server";
-declare const component: ComponentApi;
-const sameApi: ComponentApiJs = component;
-const options: PushOptions = { apps: { ios: { platform: "apns", topic: "com.example.app", environment: "production" } } };
-const push = new Push(sameApi, options);
-const address: DeviceAddress = { platform: "apns", token: "t" };
-const app = defineApp();
-app.use(config);
-app.use(configJs, { name: "pushPartner" });
-export const describe = (event: DeliveryEvent): string => event.status;
-void push; void address; void deliveryEvent;
+      "convex/schema.ts": `
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+export default defineSchema({ notes: defineTable({ body: v.string() }) });
 `,
-    // register accepts a host schema with its own tables and a custom mount name.
-    "registration.ts": `
+      // register accepts a host schema with its own tables and a custom mount name.
+      "registration.ts": `
 import { register } from "${name}/test";
 import { convexTest } from "convex-test";
 import { defineSchema, defineTable } from "convex/server";
@@ -397,24 +441,31 @@ import { v } from "convex/values";
 const host = defineSchema({ notes: defineTable({ body: v.string() }) });
 register(convexTest(host, {}), "custom");
 `,
-  });
-  await typecheck("ESNext", [
-    "consumer.ts",
-    "registration.ts",
-    "convex/host.test.ts",
-  ]);
-  // Doc examples, compiled on their own: each stub host has its own `_generated`.
-  await typecheck("ESNext", docsFiles);
-  // `./test` ships TypeScript source, so it must also compile for NodeNext consumers.
-  await typecheck("NodeNext", ["consumer.ts", "registration.ts"]);
-  // Runs convex/host.test.ts and the README's test example under docs-host/.
-  await run("pnpm", ["exec", "vitest", "run"], 3);
-  console.log(
-    `OK    package test: ${name}@${version} installs, imports, type-checks and mounts`,
-  );
-} catch (error) {
-  if (interrupted === undefined) throw error;
-} finally {
-  cleanup();
+      "vitest.config.mts": `
+import { defineConfig } from "vitest/config";
+export default defineConfig({
+  test: { environment: "edge-runtime", server: { deps: { inline: ["convex-test", "${name}"] } } },
+});
+`,
+    });
+    await typecheck("ESNext", [
+      "consumer.ts",
+      "registration.ts",
+      "convex/host.test.ts",
+    ]);
+    // Doc examples, compiled on their own: each stub host has its own `_generated`.
+    await typecheck("ESNext", documentationFiles);
+    // `./test` ships TypeScript source, so it must also compile for NodeNext consumers.
+    await typecheck("NodeNext", ["consumer.ts", "registration.ts"]);
+    // Runs convex/host.test.ts and the README's test example under docs-host/.
+    await run("pnpm", ["exec", "vitest", "run"], { minutes: 3 });
+    console.log(
+      `OK    package test: ${name}@${version} installs, imports, type-checks and mounts`,
+    );
+  } catch (error) {
+    if (interrupted === undefined) throw error;
+  } finally {
+    cleanup();
+  }
+  if (interrupted !== undefined) process.exitCode = interrupted;
 }
-if (interrupted !== undefined) process.exit(interrupted);

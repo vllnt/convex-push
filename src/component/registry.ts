@@ -1,4 +1,5 @@
 import { ConvexError } from "convex/values";
+
 import {
   MAX_CUSTOM_ADDRESS_LENGTH,
   MAX_ENDPOINT_LENGTH,
@@ -6,6 +7,7 @@ import {
   MAX_TOKEN_LENGTH,
   type PushErrorCode,
 } from "../shared.js";
+
 import type { Doc } from "./_generated/dataModel.js";
 import { base64Decode, sha256Hex } from "./crypto/codec.js";
 import type { DeviceAddress, DeviceView } from "./validators.js";
@@ -27,18 +29,25 @@ export function fail(code: PushErrorCode, message: string): never {
  */
 export function checkRef(field: string, value: string): void {
   if (value.length === 0 || value.length > MAX_REF_LENGTH) {
-    fail("INVALID_ARGUMENT", `${field} must be 1 to ${String(MAX_REF_LENGTH)} characters`);
+    fail(
+      "INVALID_ARGUMENT",
+      `${field} must be 1 to ${String(MAX_REF_LENGTH)} characters`,
+    );
   }
 }
 
 function checkPrintable(field: string, value: string, max: number): void {
   if (value.length === 0 || value.length > max || /\s/.test(value)) {
-    fail("INVALID_ADDRESS", `${field} must be 1 to ${String(max)} characters without whitespace`);
+    fail(
+      "INVALID_ADDRESS",
+      `${field} must be 1 to ${String(max)} characters without whitespace`,
+    );
   }
 }
 
 /** Host names that only resolve inside a machine or a private network. */
-const PRIVATE_HOST = /(^localhost$)|\.(localhost|local|localdomain|internal|intranet|lan|corp|svc|test|arpa)$/;
+const PRIVATE_HOST =
+  /(^localhost$)|\.(localhost|local|localdomain|internal|intranet|lan|corp|svc|test|arpa)$/;
 
 /**
  * Whether a URL is https on the default port, with no credentials, to a public
@@ -71,7 +80,7 @@ export function isPublicHttpsUrl(value: string): boolean {
 }
 
 /**
- * Validate a device address. Web Push endpoints must be https URLs to a public
+ * Check a device address. Web Push endpoints must be https URLs to a public
  * host name (see `isPublicHttpsUrl`) and carry a 65-byte P-256 key and a
  * 16-byte auth secret.
  * @param address - The address to check.
@@ -79,26 +88,46 @@ export function isPublicHttpsUrl(value: string): boolean {
 export function checkAddress(address: DeviceAddress): void {
   switch (address.platform) {
     case "apns":
-    case "fcm": {
+    case "fcm":
       checkPrintable("token", address.token, MAX_TOKEN_LENGTH);
       return;
-    }
-    case "webpush": {
-      checkPrintable("endpoint", address.endpoint, MAX_ENDPOINT_LENGTH);
-      if (!isPublicHttpsUrl(address.endpoint)) {
-        fail("INVALID_ADDRESS", "endpoint must be an https URL to a public host name, on the default port");
-      }
-      if (base64Decode(address.p256dh)?.length !== 65 || base64Decode(address.auth)?.length !== 16) {
-        fail("INVALID_ADDRESS", "p256dh must be a 65-byte P-256 key and auth a 16-byte secret");
-      }
+
+    case "webpush":
+      checkWebPushAddress(address);
       return;
-    }
-    case "custom": {
+
+    case "custom":
       checkRef("provider", address.provider);
-      if (address.address.length === 0 || address.address.length > MAX_CUSTOM_ADDRESS_LENGTH) {
-        fail("INVALID_ADDRESS", `address must be 1 to ${String(MAX_CUSTOM_ADDRESS_LENGTH)} characters`);
+      if (
+        address.address.length === 0 ||
+        address.address.length > MAX_CUSTOM_ADDRESS_LENGTH
+      ) {
+        fail(
+          "INVALID_ADDRESS",
+          `address must be 1 to ${String(MAX_CUSTOM_ADDRESS_LENGTH)} characters`,
+        );
       }
-    }
+  }
+}
+
+function checkWebPushAddress(
+  address: Extract<DeviceAddress, { platform: "webpush" }>,
+): void {
+  checkPrintable("endpoint", address.endpoint, MAX_ENDPOINT_LENGTH);
+  if (!isPublicHttpsUrl(address.endpoint)) {
+    fail(
+      "INVALID_ADDRESS",
+      "endpoint must be an https URL to a public host name, on the default port",
+    );
+  }
+  if (
+    base64Decode(address.p256dh)?.length !== 65 ||
+    base64Decode(address.auth)?.length !== 16
+  ) {
+    fail(
+      "INVALID_ADDRESS",
+      "p256dh must be a 65-byte P-256 key and auth a 16-byte secret",
+    );
   }
 }
 
@@ -111,15 +140,14 @@ export function checkAddress(address: DeviceAddress): void {
 export function addressHash(address: DeviceAddress): Promise<string> {
   switch (address.platform) {
     case "apns":
-    case "fcm": {
+    case "fcm":
       return sha256Hex(`${address.platform}\n${address.token}`);
-    }
-    case "webpush": {
+
+    case "webpush":
       return sha256Hex(`webpush\n${address.endpoint}`);
-    }
-    case "custom": {
+
+    case "custom":
       return sha256Hex(`custom\n${address.provider}\n${address.address}`);
-    }
   }
 }
 
@@ -129,16 +157,27 @@ export function addressHash(address: DeviceAddress): Promise<string> {
  * @returns The view.
  */
 export function toDeviceView(device: Doc<"devices">): DeviceView {
+  const {
+    _id,
+    address,
+    appRef,
+    installRef,
+    invalidCode,
+    lastSeenAt,
+    locale,
+    status,
+    subjectRef,
+  } = device;
   return {
-    deviceId: device._id,
-    subjectRef: device.subjectRef,
-    appRef: device.appRef,
-    platform: device.address.platform,
-    provider: device.address.platform === "custom" ? device.address.provider : undefined,
-    status: device.status,
-    invalidCode: device.invalidCode,
-    installRef: device.installRef,
-    locale: device.locale,
-    lastSeenAt: device.lastSeenAt,
+    appRef,
+    deviceId: _id,
+    lastSeenAt,
+    platform: address.platform,
+    status,
+    subjectRef,
+    ...(address.platform === "custom" ? { provider: address.provider } : {}),
+    ...(invalidCode === undefined ? {} : { invalidCode }),
+    ...(installRef === undefined ? {} : { installRef }),
+    ...(locale === undefined ? {} : { locale }),
   };
 }

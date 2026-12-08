@@ -4,7 +4,7 @@ import { base64Decode, base64UrlEncode, type Bytes, utf8 } from "./codec.js";
 export type JwtAlgorithm = "ES256" | "RS256";
 
 const ECDSA_P256 = { name: "ECDSA", namedCurve: "P-256" } as const;
-const RSA_SHA256 = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" } as const;
+const RSA_SHA256 = { hash: "SHA-256", name: "RSASSA-PKCS1-v1_5" } as const;
 
 /**
  * Read the DER bytes of a PEM private key. Accepts the PEM armour or bare
@@ -27,7 +27,10 @@ export function pemToDer(pem: string): Bytes | null {
  * @param algorithm - Which signature it makes.
  * @returns The signing key, or `null` when the key cannot be imported.
  */
-export async function importSigningKey(pem: string, algorithm: JwtAlgorithm): Promise<CryptoKey | null> {
+export async function importSigningKey(
+  pem: string,
+  algorithm: JwtAlgorithm,
+): Promise<CryptoKey | null> {
   const der = pemToDer(pem);
   if (!der) return null;
   try {
@@ -48,9 +51,14 @@ export async function importSigningKey(pem: string, algorithm: JwtAlgorithm): Pr
  * @param point - The raw public key.
  * @returns `x` and `y` as base64url, or `null` when the point is malformed.
  */
-export function pointToCoordinates(point: Uint8Array): { x: string; y: string } | null {
+export function pointToCoordinates(
+  point: Uint8Array,
+): null | { x: string; y: string } {
   if (point.length !== 65 || point[0] !== 4) return null;
-  return { x: base64UrlEncode(point.slice(1, 33)), y: base64UrlEncode(point.slice(33)) };
+  return {
+    x: base64UrlEncode(point.slice(1, 33)),
+    y: base64UrlEncode(point.slice(33)),
+  };
 }
 
 /**
@@ -64,13 +72,19 @@ export function pointToCoordinates(point: Uint8Array): { x: string; y: string } 
 export async function importRawP256PrivateKey(
   privateKey: string,
   publicKey: string,
-  usage: "sign" | "deriveBits",
+  usage: "deriveBits" | "sign",
 ): Promise<CryptoKey | null> {
   const d = base64Decode(privateKey);
   const point = base64Decode(publicKey);
   const coordinates = point ? pointToCoordinates(point) : null;
   if (d?.length !== 32 || !coordinates) return null;
-  const jwk: JsonWebKey = { kty: "EC", crv: "P-256", d: base64UrlEncode(d), ...coordinates, ext: false };
+  const jwk: JsonWebKey = {
+    crv: "P-256",
+    d: base64UrlEncode(d),
+    kty: "EC",
+    ...coordinates,
+    ext: false,
+  };
   try {
     return await crypto.subtle.importKey(
       "jwk",
@@ -87,21 +101,27 @@ export async function importRawP256PrivateKey(
 /**
  * Make a compact JWS. ES256 signatures come out of Web Crypto as raw r||s,
  * which is the JWS encoding (RFC 7518 section 3.4).
- * @param header - JOSE header; `alg` always comes from `algorithm`, never from it.
- * @param claims - JWT claims.
+ * @param token - The JOSE header and the JWT claims.
+ * @param token.claims - JWT claims.
+ * @param token.header - JOSE header; `alg` always comes from `algorithm`, never from it.
  * @param key - A signing key from {@link importSigningKey} or {@link importRawP256PrivateKey}.
  * @param algorithm - ES256 or RS256.
  * @returns `header.claims.signature`, each part base64url.
  */
 export async function signJwt(
-  header: Record<string, string>,
-  claims: Record<string, number | string>,
+  {
+    claims,
+    header,
+  }: {
+    claims: Record<string, number | string>;
+    header: Record<string, string>;
+  },
   key: CryptoKey,
   algorithm: JwtAlgorithm,
 ): Promise<string> {
   const input = `${base64UrlEncode(utf8(JSON.stringify({ typ: "JWT", ...header, alg: algorithm })))}.${base64UrlEncode(utf8(JSON.stringify(claims)))}`;
   const signature = await crypto.subtle.sign(
-    algorithm === "ES256" ? { name: "ECDSA", hash: "SHA-256" } : RSA_SHA256,
+    algorithm === "ES256" ? { hash: "SHA-256", name: "ECDSA" } : RSA_SHA256,
     key,
     utf8(input),
   );

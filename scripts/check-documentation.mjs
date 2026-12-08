@@ -2,8 +2,9 @@
 // from vllnt/convex-buckets. test-package.mjs runs it on the installed
 // tarball (what consumers receive) and then compiles and runs the examples it
 // returns. `node scripts/check-documentation.mjs --links` checks the external
-// links over the network; it is a local step, not part of CI.
+// links over the network, as a local step outside CI.
 import assert from "node:assert/strict";
+import console from "node:console";
 import {
   existsSync,
   mkdirSync,
@@ -343,15 +344,19 @@ const publicMethods = (checker, symbol) =>
  */
 function checkRow({ reference, rows }, importPath, name) {
   const row = rows.find(
-    (line) => line.includes(`\`${name}\``) && line.includes(`\`${importPath}\``),
+    (line) =>
+      line.includes(`\`${name}\``) && line.includes(`\`${importPath}\``),
   );
   assert.ok(row, `README API table lacks ${name} from ${importPath}`);
-  assert.ok(row.includes(REFERENCE), `README API row ${name} links docs/API.md`);
+  assert.ok(
+    row.includes(REFERENCE),
+    `README API row ${name} links docs/API.md`,
+  );
   assert.ok(reference.includes(`\`${name}`), `docs/API.md lacks ${name}`);
 }
 
-/** TSDoc summary, README API row and reference entry. @param {Documented} documented @param {string} packageName @param {Entry} entry @param {Export} item */
-function checkExport(documented, packageName, { checker, entry }, item) {
+/** TSDoc summary, README API row and reference entry. @param {Documented} documented @param {Entry & { packageName: string }} entry @param {Export} item */
+function checkExport(documented, { checker, entry, packageName }, item) {
   const importPath = `${packageName}${entry.slice(1)}`;
   const label = item.name === "default" ? `${importPath} default` : item.name;
   assert.ok(hasSummary(checker, item.target), `${label} has no TSDoc summary`);
@@ -364,7 +369,10 @@ function checkExport(documented, packageName, { checker, entry }, item) {
       line.includes(`\`${item.name.toLowerCase()}.${name}(`),
     );
     assert.ok(row, `README API table lacks ${item.name}.${name}()`);
-    assert.ok(row.includes(REFERENCE), `README API row ${name} links docs/API.md`);
+    assert.ok(
+      row.includes(REFERENCE),
+      `README API row ${name} links docs/API.md`,
+    );
     const heading = documented.headings.has(slug(name));
     assert.ok(heading, `docs/API.md lacks a ${name} heading`);
   });
@@ -470,7 +478,7 @@ function checkApi(consumer, metadata, documented) {
   const entries = exportsOf(consumer, metadata.name, keys);
   entries.forEach((entry) => {
     entry.symbols.forEach((item) => {
-      checkExport(documented, metadata.name, entry, item);
+      checkExport(documented, { ...entry, packageName: metadata.name }, item);
     });
   });
   const name = metadata.name.split("/").at(-1) ?? metadata.name;
@@ -505,7 +513,7 @@ function checkIdentity(texts, parts, metadata) {
   const title = readme.indexOf("\n");
   const intro = readme
     .slice(title, readme.indexOf("\n## ", title))
-    .replace(
+    .replaceAll(
       /!\[[^\]]*\]\(https:\/\/raw\.githubusercontent\.com\/vllnt\/[^)]+\/\.github\/assets\/thumbnail\.png\)/g,
       "",
     )
@@ -613,7 +621,10 @@ function mountsOf(installed, examples) {
   const names = examples
     .filter(({ path }) => path.endsWith("convex.config.ts"))
     .flatMap(({ code }) => [...code.matchAll(/app\.use\(([^;]*?)\);/gsu)])
-    .map((match) => /\bname:\s*"([^"]+)"/u.exec(String(match[1]))?.[1] ?? component);
+    .map(
+      (match) =>
+        /\bname:\s*"([^"]+)"/u.exec(String(match[1]))?.[1] ?? component,
+    );
   return [...new Set(names)];
 }
 
@@ -626,6 +637,47 @@ const modulesOf = (examples) =>
         !/convex\.config|\.test\.|_generated|schema/u.test(path),
     )
     .map((path) => path.slice("convex/".length, -".ts".length));
+
+/** The `convex/_generated/server.ts` stub: function builders typed by the schema. */
+const SERVER_STUB = `${[
+  `import { actionGeneric, internalActionGeneric, internalMutationGeneric, internalQueryGeneric, mutationGeneric, queryGeneric, type ActionBuilder, type DataModelFromSchemaDefinition, type MutationBuilder, type QueryBuilder } from "convex/server";`,
+  `import type schema from "../schema.js";`,
+  `type DataModel = DataModelFromSchemaDefinition<typeof schema>;`,
+  `export const action: ActionBuilder<DataModel, "public"> = actionGeneric;`,
+  `export const internalAction: ActionBuilder<DataModel, "internal"> = internalActionGeneric;`,
+  `export const mutation: MutationBuilder<DataModel, "public"> = mutationGeneric;`,
+  `export const internalMutation: MutationBuilder<DataModel, "internal"> = internalMutationGeneric;`,
+  `export const query: QueryBuilder<DataModel, "public"> = queryGeneric;`,
+  `export const internalQuery: QueryBuilder<DataModel, "internal"> = internalQueryGeneric;`,
+].join("\n")}\n`;
+
+/**
+ * The `convex/_generated/api.ts` stub: `api` and `internal` from the example
+ * modules, `components` from their mounts.
+ * @param {string} name package name
+ * @param {string[]} modules example module paths
+ * @param {string[]} mountNames component mount names
+ * @returns {string}
+ */
+function apiStub(name, modules, mountNames) {
+  const fields = modules.map(
+    (module, index) => `"${module}": typeof m${String(index)};`,
+  );
+  const mounts = mountNames.map((mount) => `"${mount}": ComponentApi;`);
+  const api = [
+    `import type { ComponentApi } from "${name}/_generated/component.js";`,
+    `import { anyApi, componentsGeneric, type ApiFromModules, type FilterApi, type FunctionReference } from "convex/server";`,
+    ...modules.map(
+      (module, index) =>
+        `import type * as m${String(index)} from "../${module}.js";`,
+    ),
+    `type FullApi = ApiFromModules<{ ${fields.join(" ")} }>;`,
+    `export const api = anyApi as unknown as FilterApi<FullApi, FunctionReference<any, "public">>;`,
+    `export const internal = anyApi as unknown as FilterApi<FullApi, FunctionReference<any, "internal">>;`,
+    `export const components = componentsGeneric() as unknown as { ${mounts.join(" ")} };`,
+  ];
+  return `${api.join("\n")}\n`;
+}
 
 /**
  * Stub `convex/_generated` files typed from the examples, as Convex codegen
@@ -641,39 +693,11 @@ export function convexHost(installed, examples) {
     readFileSync(join(installed, "package.json"), "utf8"),
   );
   const modules = modulesOf(examples);
-  const fields = modules.map(
-    (module, index) => `"${module}": typeof m${String(index)};`,
-  );
-  const mounts = mountsOf(installed, examples).map(
-    (mount) => `"${mount}": ComponentApi;`,
-  );
-  const api = [
-    `import type { ComponentApi } from "${name}/_generated/component.js";`,
-    `import { anyApi, componentsGeneric, type ApiFromModules, type FilterApi, type FunctionReference } from "convex/server";`,
-    ...modules.map(
-      (module, index) =>
-        `import type * as m${String(index)} from "../${module}.js";`,
-    ),
-    `type FullApi = ApiFromModules<{ ${fields.join(" ")} }>;`,
-    `export const api = anyApi as unknown as FilterApi<FullApi, FunctionReference<any, "public">>;`,
-    `export const internal = anyApi as unknown as FilterApi<FullApi, FunctionReference<any, "internal">>;`,
-    `export const components = componentsGeneric() as unknown as { ${mounts.join(" ")} };`,
-  ];
-  const server = [
-    `import { actionGeneric, internalActionGeneric, internalMutationGeneric, internalQueryGeneric, mutationGeneric, queryGeneric, type ActionBuilder, type DataModelFromSchemaDefinition, type MutationBuilder, type QueryBuilder } from "convex/server";`,
-    `import type schema from "../schema.js";`,
-    `type DataModel = DataModelFromSchemaDefinition<typeof schema>;`,
-    `export const action: ActionBuilder<DataModel, "public"> = actionGeneric;`,
-    `export const internalAction: ActionBuilder<DataModel, "internal"> = internalActionGeneric;`,
-    `export const mutation: MutationBuilder<DataModel, "public"> = mutationGeneric;`,
-    `export const internalMutation: MutationBuilder<DataModel, "internal"> = internalMutationGeneric;`,
-    `export const query: QueryBuilder<DataModel, "public"> = queryGeneric;`,
-    `export const internalQuery: QueryBuilder<DataModel, "internal"> = internalQueryGeneric;`,
-  ];
+  const mounts = mountsOf(installed, examples);
   const hasSchema = examples.some(({ path }) => path === "convex/schema.ts");
   return {
-    "convex/_generated/api.ts": `${api.join("\n")}\n`,
-    "convex/_generated/server.ts": `${server.join("\n")}\n`,
+    "convex/_generated/api.ts": apiStub(name, modules, mounts),
+    "convex/_generated/server.ts": SERVER_STUB,
     ...(hasSchema
       ? {}
       : {
@@ -702,7 +726,7 @@ export async function checkExternalLinks(directory) {
       .filter((url) => !LINK_EXEMPT.test(url))
       .map(async (url) => {
         try {
-          const response = await fetch(url, { redirect: "follow" });
+          const response = await globalThis.fetch(url, { redirect: "follow" });
           return response.ok ? "" : `${String(response.status)} ${url}`;
         } catch (error) {
           return `${error instanceof Error ? error.message : "error"} ${url}`;
@@ -720,6 +744,6 @@ if (
   failures.forEach((failure) => {
     console.error(`FAIL  ${failure}`);
   });
-  if (failures.length > 0) process.exit(1);
-  console.log("OK    external links answer 2xx (npmjs.com skipped)");
+  if (failures.length > 0) process.exitCode = 1;
+  else console.info("OK    external links answer 2xx (npmjs.com skipped)");
 }

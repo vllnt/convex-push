@@ -47,6 +47,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck:ci
+      - run: pnpm typecheck
       # Self-test of the tarball check on a fixture package; needs no build, so it
       # runs here, off the Build job's critical path.
       - run: bash scripts/test-check-package-contents.sh

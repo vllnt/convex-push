@@ -1,16 +1,17 @@
 /// <reference types="vite/client" />
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import workpoolTest from "@convex-dev/workpool/test";
-import type { TestConvex } from "convex-test";
 import type { GenericSchema, SchemaDefinition } from "convex/server";
+import type { TestConvex } from "convex-test";
+
 import schema from "../component/schema.js";
 import { register } from "../test.js";
 
 /** One mounted component the test inspector can read, with its tables. */
-export interface InspectedMount {
+export type InspectedMount = {
   mount: string;
   tables: string[];
-}
+};
 
 const inspector = async (): Promise<unknown> => import("./inspect.js");
 const POOLS = ["apnsPool", "fcmPool", "webpushPool", "customPool"] as const;
@@ -23,21 +24,30 @@ const POOLS = ["apnsPool", "fcmPool", "webpushPool", "customPool"] as const;
  * @param name - The mount name.
  * @returns Every inspectable mount with its table names.
  */
-export function registerForTests(t: TestConvex<SchemaDefinition<GenericSchema, boolean>>, name: string): InspectedMount[] {
+export function registerForTests(
+  t: TestConvex<SchemaDefinition<GenericSchema, boolean>>,
+  name: string,
+): InspectedMount[] {
   register(t, name);
   t.registerComponent(name, schema, {
     ...import.meta.glob("../component/**/*.ts"),
     "../component/testing/inspect.ts": inspector,
   });
   const children = [
-    ...POOLS.map((pool) => ({ mount: `${name}/${pool}`, child: workpoolTest })),
-    { mount: `${name}/rateLimiter`, child: rateLimiterTest },
+    ...POOLS.map((pool) => ({ child: workpoolTest, mount: `${name}/${pool}` })),
+    { child: rateLimiterTest, mount: `${name}/rateLimiter` },
   ];
-  for (const { mount, child } of children) {
-    t.registerComponent(mount, child.schema, { ...child.modules, "./component/testing/inspect.ts": inspector });
-  }
+  children.forEach(({ child, mount }) => {
+    t.registerComponent(mount, child.schema, {
+      ...child.modules,
+      "./component/testing/inspect.ts": inspector,
+    });
+  });
   return [
     { mount: name, tables: Object.keys(schema.tables) },
-    ...children.map(({ mount, child }) => ({ mount, tables: Object.keys(child.schema.tables) })),
+    ...children.map(({ child, mount }) => ({
+      mount,
+      tables: Object.keys(child.schema.tables),
+    })),
   ];
 }

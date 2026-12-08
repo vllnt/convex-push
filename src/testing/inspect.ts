@@ -2,7 +2,8 @@ import { internalQueryGeneric } from "convex/server";
 import { v } from "convex/values";
 
 function asText(_key: string, value: unknown): unknown {
-  if (value instanceof ArrayBuffer) return new TextDecoder("latin1").decode(value);
+  if (value instanceof ArrayBuffer)
+    return new TextDecoder("latin1").decode(value);
   return typeof value === "bigint" ? value.toString() : value;
 }
 
@@ -16,10 +17,20 @@ function asText(_key: string, value: unknown): unknown {
  */
 export const dumpTables = internalQueryGeneric({
   args: { tables: v.array(v.string()) },
-  returns: v.string(),
   handler: async (ctx, { tables }) => {
-    const rows = await Promise.all(tables.map(async (table) => [table, await ctx.db.query(table).take(1000)] as const));
-    const scheduled = await ctx.db.system.query("_scheduled_functions").take(1000);
-    return JSON.stringify({ ...Object.fromEntries(rows), _scheduled_functions: scheduled }, asText);
+    const rows = await Promise.all(
+      tables.map(
+        async (table) => [table, await ctx.db.query(table).take(1000)] as const,
+      ),
+    );
+    const scheduled = await ctx.db.system
+      .query("_scheduled_functions")
+      .take(1000);
+    return JSON.stringify(
+      // eslint-disable-next-line @typescript-eslint/naming-convention -- the key is the Convex system table name
+      { ...Object.fromEntries(rows), _scheduled_functions: scheduled },
+      asText,
+    );
   },
+  returns: v.string(),
 });
