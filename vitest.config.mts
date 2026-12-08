@@ -16,7 +16,7 @@ export default defineConfig({
         functions: 100,
         lines: 100,
       },
-      include: ["src/**/*.ts", "example/convex/example.ts"],
+      include: ["src/**/*.ts", "example/convex/{actions,clients,internal_mutations,mutations,queries}.ts"],
       exclude: ["src/**/_generated/**", "src/**/*.test.ts", "src/component/convex.config.ts", "src/testing/**"],
     },
   },

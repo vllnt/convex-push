@@ -129,16 +129,17 @@ export function addressHash(address: DeviceAddress): Promise<string> {
  * @returns The view.
  */
 export function toDeviceView(device: Doc<"devices">): DeviceView {
+  const { address, installRef, invalidCode, locale } = device;
   return {
     deviceId: device._id,
     subjectRef: device.subjectRef,
     appRef: device.appRef,
-    platform: device.address.platform,
-    provider: device.address.platform === "custom" ? device.address.provider : undefined,
+    platform: address.platform,
+    ...(address.platform === "custom" ? { provider: address.provider } : {}),
     status: device.status,
-    invalidCode: device.invalidCode,
-    installRef: device.installRef,
-    locale: device.locale,
+    ...(invalidCode === undefined ? {} : { invalidCode }),
+    ...(installRef === undefined ? {} : { installRef }),
+    ...(locale === undefined ? {} : { locale }),
     lastSeenAt: device.lastSeenAt,
   };
 }

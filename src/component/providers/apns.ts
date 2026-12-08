@@ -63,15 +63,19 @@ export function apnsHeaders(job: ApnsJob, jwt: string): Record<string, string> {
  * @returns The result. `ExpiredProviderToken` is a retry; the caller drops the cached token.
  */
 export function classifyApns(status: number, headers: Headers, body: unknown, now: number): SendResult {
-  if (status === 200) return { status: "sent", providerMessageId: headers.get("apns-id") ?? undefined, httpStatus: 200 };
+  if (status === 200) {
+    const providerMessageId = headers.get("apns-id");
+    return { status: "sent", ...(providerMessageId === null ? {} : { providerMessageId }), httpStatus: 200 };
+  }
   const reason = isJsonObject(body) && typeof body.reason === "string" ? body.reason : `HTTP_${String(status)}`;
   const timestamp = isJsonObject(body) && typeof body.timestamp === "number" ? body.timestamp : undefined;
   if ((status === 400 || status === 410) && DEAD_REASONS.has(reason)) {
-    return { status: "invalid", code: reason, httpStatus: status, invalidSince: timestamp };
+    return { status: "invalid", code: reason, httpStatus: status, ...(timestamp === undefined ? {} : { invalidSince: timestamp }) };
   }
   if (status === 403 && reason === "ExpiredProviderToken") return { status: "retry", code: reason, httpStatus: status };
   if (status === 429) {
-    return { status: "retry", code: reason, httpStatus: status, delayMs: parseRetryAfter(headers.get("retry-after"), now) };
+    const delayMs = parseRetryAfter(headers.get("retry-after"), now);
+    return { status: "retry", code: reason, httpStatus: status, ...(delayMs === undefined ? {} : { delayMs }) };
   }
   if (status >= 500) {
     return {

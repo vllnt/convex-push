@@ -69,9 +69,10 @@
   },
   "devDependencies": {
     "@edge-runtime/vm": "^5.0.0",
+    "@types/node": "^26.6.11",
     "@typescript/native": "npm:typescript@7.0.2",
     "@vitest/coverage-v8": "^5.1.1",
-    "@vllnt/eslint-config": "2.2.0",
+    "@vllnt/eslint-config": "^2.4.0",
     "@vllnt/typescript": "3.0.1",
     "convex": "1.51.0",
     "convex-test": "^0.0.73",

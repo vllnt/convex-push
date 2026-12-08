@@ -88,7 +88,7 @@ function fcmErrorCode(body: unknown, status: number): { code: string; tokenField
 export function classifyFcm(status: number, headers: Headers, body: unknown, now: number): SendResult {
   if (status === 200) {
     const name = isJsonObject(body) && typeof body.name === "string" ? body.name : undefined;
-    return { status: "sent", providerMessageId: name, httpStatus: 200 };
+    return { status: "sent", ...(name === undefined ? {} : { providerMessageId: name }), httpStatus: 200 };
   }
   const { code, tokenField } = fcmErrorCode(body, status);
   if (code === "UNREGISTERED" || (status === 400 && code === "INVALID_ARGUMENT" && tokenField)) {
@@ -98,7 +98,10 @@ export function classifyFcm(status: number, headers: Headers, body: unknown, now
   if (status === 429) {
     return { status: "retry", code, httpStatus: status, delayMs: parseRetryAfter(headers.get("retry-after"), now) ?? RETRY_BASE_DELAY_MS };
   }
-  if (status >= 500) return { status: "retry", code, httpStatus: status, delayMs: parseRetryAfter(headers.get("retry-after"), now) };
+  if (status >= 500) {
+    const delayMs = parseRetryAfter(headers.get("retry-after"), now);
+    return { status: "retry", code, httpStatus: status, ...(delayMs === undefined ? {} : { delayMs }) };
+  }
   return { status: "failed", code, httpStatus: status };
 }
 

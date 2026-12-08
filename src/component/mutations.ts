@@ -60,8 +60,8 @@ export const register = mutation({
         appRef: args.appRef,
         address: args.address,
         addressHash: hash,
-        installRef: args.installRef,
-        locale: args.locale,
+        ...(args.installRef === undefined ? {} : { installRef: args.installRef }),
+        ...(args.locale === undefined ? {} : { locale: args.locale }),
         status: "active",
         lastSeenAt: now,
       });

@@ -18,9 +18,9 @@ import { env, type MutationCtx } from "./_generated/server.js";
 import { checkSendConfig, checkSendInput, isHandleString } from "./checks.js";
 import { backoffDelay } from "./providers/http.js";
 import { isConfigured } from "./providers/keys.js";
-import { findOversize, isSilent } from "./providers/payload.js";
+import { findOversize, isSilent, type PushContent } from "./providers/payload.js";
 import { fail } from "./registry.js";
-import type { AppConfig, DeliverOutcome, DeliveryEvent, SendConfig, SendInput } from "./validators.js";
+import type { AppConfig, DeliverOutcome, DeliveryEvent, MessageOptions, SendConfig, SendInput } from "./validators.js";
 
 /** Component logger. Only ids, platforms and codes are ever logged. */
 export const logger: ReturnType<typeof createConvexLogger> = createConvexLogger("push");
@@ -63,7 +63,7 @@ async function enqueueJob(
   maxParallelism: number | undefined,
   runAt: number,
 ): Promise<void> {
-  const pool = new Workpool(POOLS[delivery.platform], { maxParallelism, retryActionsByDefault: false });
+  const pool = new Workpool(POOLS[delivery.platform], { ...(maxParallelism === undefined ? {} : { maxParallelism }), retryActionsByDefault: false });
   await pool.enqueueAction(
     ctx,
     internal.actions.deliver,
@@ -127,14 +127,15 @@ export async function finishDelivery(ctx: MutationCtx, delivery: FinishedDeliver
   });
   const handle = message.onDeliveryHandle;
   if (handle !== undefined && isMutationHandle(handle) && delivery.status !== "queued") {
+    const { errorCode, provider } = delivery;
     const event: DeliveryEvent = {
       messageId: message._id,
       deliveryId: delivery._id,
       deviceId: delivery.deviceId,
       platform: delivery.platform,
-      provider: delivery.provider,
+      ...(provider === undefined ? {} : { provider }),
       status: delivery.status,
-      errorCode: delivery.errorCode,
+      ...(errorCode === undefined ? {} : { errorCode }),
       at: delivery.updatedAt,
     };
     try {
@@ -155,13 +156,31 @@ async function scheduleScrub(ctx: MutationCtx, message: Doc<"messages">): Promis
   }
 }
 
-async function setDelivery(
-  ctx: MutationCtx,
-  delivery: Doc<"deliveries">,
-  patch: Partial<Doc<"deliveries">>,
-): Promise<Doc<"deliveries">> {
+/**
+ * A `ctx.db.patch` value for a delivery, typed the way Convex types it: an
+ * optional field set to `undefined` is removed from the row.
+ */
+type DeliveryPatch = {
+  [K in keyof Doc<"deliveries">]?: undefined extends Doc<"deliveries">[K] ? Doc<"deliveries">[K] | undefined : Doc<"deliveries">[K];
+};
+
+/** The fields every final delivery patch sets. */
+type FinalPatch = DeliveryPatch & Pick<Doc<"deliveries">, "attempts" | "status" | "updatedAt">;
+
+async function setDelivery(ctx: MutationCtx, delivery: Doc<"deliveries">, patch: FinalPatch): Promise<FinishedDelivery> {
   await ctx.db.patch("deliveries", delivery._id, patch);
-  return { ...delivery, ...patch };
+  return finished({ ...delivery, ...patch });
+}
+
+/**
+ * The delivery fields `finishDelivery` reads. A field patched to `undefined`
+ * was removed from the row, so it is left out here too.
+ */
+function finished(
+  delivery: Pick<Doc<"deliveries">, "_id" | "deviceId" | "platform" | "status" | "updatedAt"> & Pick<DeliveryPatch, "errorCode" | "provider">,
+): FinishedDelivery {
+  const { _id, deviceId, errorCode, platform, provider, status, updatedAt } = delivery;
+  return { _id, deviceId, platform, ...(provider === undefined ? {} : { provider }), status, ...(errorCode === undefined ? {} : { errorCode }), updatedAt };
 }
 
 async function resolveDevices(ctx: MutationCtx, to: SendInput["to"]): Promise<{
@@ -264,16 +283,18 @@ export async function enqueueMessage(
     }
   }
   const silent = isSilent(input);
-  const ttlSeconds = input.ttlSeconds ?? DEFAULT_TTL_SECONDS;
-  const options = {
-    collapseKey: input.collapseKey,
-    ttlSeconds,
-    priority: input.priority ?? (silent ? "normal" : "high"),
-    badge: input.badge,
-    sound: input.sound,
-    category: input.category,
-  } as const;
-  const content = { title: input.title, body: input.body, data: input.data ?? {}, options, overrides: input.overrides };
+  // `optionFields` holds the optional collapseKey, badge, sound and category.
+  const { body, data, idempotencyKey, overrides, priority, title, to: _to, ttlSeconds: requestedTtl, ...optionFields } = input;
+  const ttlSeconds = requestedTtl ?? DEFAULT_TTL_SECONDS;
+  const { onDeliveryHandle } = config;
+  const options: MessageOptions = { ...optionFields, ttlSeconds, priority: priority ?? (silent ? "normal" : "high") };
+  const content: PushContent = {
+    ...(title === undefined ? {} : { title }),
+    ...(body === undefined ? {} : { body }),
+    data: data ?? {},
+    options,
+    ...(overrides === undefined ? {} : { overrides }),
+  };
   const { devices, to } = await resolveDevices(ctx, input.to);
   if (devices.length > maxDeliveries) {
     fail("INVALID_ARGUMENT", `sendBatch fans out to more than ${String(MAX_BATCH_DELIVERIES)} deliveries; split it`);
@@ -287,17 +308,17 @@ export async function enqueueMessage(
   const messageId = await ctx.db.insert("messages", {
     to,
     ...content,
-    onDeliveryHandle: config.onDeliveryHandle,
-    idempotencyKey: input.idempotencyKey,
+    ...(onDeliveryHandle === undefined ? {} : { onDeliveryHandle }),
+    ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
     expiresAt,
     maxAttempts: config.maxAttempts,
     scrub: config.scrub,
   });
   const apps = new Map(config.apps.map((a) => [a.appRef, a.app]));
   const providers = new Map(config.providers.map((p) => [p.provider, p.handle]));
-  const message = { _id: messageId, onDeliveryHandle: config.onDeliveryHandle };
+  const message: MessageRef = { _id: messageId, ...(onDeliveryHandle === undefined ? {} : { onDeliveryHandle }) };
   const paused = await pausedApnsApps(ctx, devices, apps);
-  const finished: FinishedDelivery[] = [];
+  const done: FinishedDelivery[] = [];
   await Promise.all(
     devices.map(async (device) => {
       const planned = planDelivery(device, silent, apps, providers, paused);
@@ -316,17 +337,17 @@ export async function enqueueMessage(
         platform,
         ...plan,
         attempts: 0,
-        nextAttemptAt: plan.status === "queued" && retryAfter > 0 ? now + retryAfter : undefined,
+        ...(plan.status === "queued" && retryAfter > 0 ? { nextAttemptAt: now + retryAfter } : {}),
         updatedAt: now,
       });
       if (plan.status === "queued") {
         await enqueueJob(ctx, { _id: deliveryId, platform }, config.maxParallelism, now + retryAfter);
       } else {
-        finished.push({ _id: deliveryId, deviceId: device._id, platform, provider: plan.provider, status: plan.status, errorCode: plan.errorCode, updatedAt: now });
+        done.push(finished({ _id: deliveryId, deviceId: device._id, platform, ...plan, updatedAt: now }));
       }
     }),
   );
-  for (const delivery of finished) await finishDelivery(ctx, delivery, message);
+  for (const delivery of done) await finishDelivery(ctx, delivery, message);
   await scrubIfDone(ctx, messageId);
   logger.info("message.enqueued", { messageId, deliveries: devices.length });
   return { messageId, deliveries: devices.length, deduplicated: false };
@@ -422,7 +443,7 @@ async function recordInvalid(
   ctx: MutationCtx,
   delivery: Doc<"deliveries">,
   message: Doc<"messages">,
-  info: { attempts: number; updatedAt: number; httpStatus?: number; code: string },
+  info: DeliveryPatch & Pick<Doc<"deliveries">, "attempts" | "updatedAt"> & { code: string },
   answer: InvalidAnswer,
 ): Promise<void> {
   const { code, ...base } = info;

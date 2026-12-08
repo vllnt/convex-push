@@ -38,6 +38,12 @@ const content = (over: Partial<PushContent> = {}): PushContent => ({
   ...over,
 });
 
+/** Content with no title and no body: a silent push. */
+function silentContent(over: Partial<PushContent> = {}): PushContent {
+  const { body, title, ...rest } = content(over);
+  return rest;
+}
+
 /** In-memory token storage that behaves like the storeToken mutation. */
 function memoryStorage(clock: () => number = now): TokenStorage & { rows: Map<string, StoredToken & { mintedAt: number }> } {
   const rows = new Map<string, StoredToken & { mintedAt: number }>();
@@ -104,7 +110,7 @@ describe("payload builders", () => {
         "relevance-score": 0.8,
       },
     });
-    expect(buildApnsPayload(content({ title: undefined, body: undefined, data: {} }))).toEqual({ aps: { "content-available": 1 } });
+    expect(buildApnsPayload(silentContent({ data: {} }))).toEqual({ aps: { "content-available": 1 } });
   });
 
   test("FCM: strings for data, android options, data-only when silent, rawJson cannot retarget", () => {
@@ -122,7 +128,7 @@ describe("payload builders", () => {
       android: { priority: "NORMAL", ttl: "60s", collapse_key: "ticket:42", notification: { sound: "ping", channel_id: "replies", color: "#ff0000" } },
       token: "device-token",
     });
-    expect(buildFcmMessage(content({ title: undefined, body: undefined, data: {} }), "t", 0)).toEqual({
+    expect(buildFcmMessage(silentContent({ data: {} }), "t", 0)).toEqual({
       android: { priority: "HIGH", ttl: "0s" },
       token: "t",
     });
@@ -173,7 +179,7 @@ describe("payload builders", () => {
     expect(findOversize(content({ overrides: { apns: { rawJson: big } } }), new Set(["fcm"]))).toBeNull();
     expect(findOversize(content({ overrides: { fcm: { rawJson: big } } }), all)).toMatchObject({ platform: "fcm" });
     const nearLimit = `{"pad":"${"x".repeat(3990)}"}`;
-    expect(findOversize(content({ data: {}, title: undefined, overrides: { webpush: { rawJson: nearLimit } } }), all)).toMatchObject({
+    expect(findOversize(silentContent({ body: "Ticket 42", data: {}, overrides: { webpush: { rawJson: nearLimit } } }), all)).toMatchObject({
       platform: "webpush",
       limit: 3993,
     });
@@ -326,7 +332,7 @@ describe("APNs sender", () => {
       "apns-collapse-id": "msg1",
       "content-type": "application/json",
     });
-    const silent = apnsHeaders({ ...job, content: content({ title: undefined, body: undefined, options: { priority: "high", ttlSeconds: 0, collapseKey: "k" } }) }, "jwt");
+    const silent = apnsHeaders({ ...job, content: silentContent({ options: { priority: "high", ttlSeconds: 0, collapseKey: "k" } }) }, "jwt");
     expect(silent).toMatchObject({ "apns-push-type": "background", "apns-priority": "5", "apns-expiration": "0", "apns-collapse-id": "k" });
   });
 
@@ -341,6 +347,7 @@ describe("APNs sender", () => {
     expect(classifyApns(403, h(), { reason: "InvalidProviderToken" }, NOW).status).toBe("failed");
     expect(classifyApns(413, h(), { reason: "PayloadTooLarge" }, NOW).status).toBe("failed");
     expect(classifyApns(429, h({ "retry-after": "30" }), { reason: "TooManyRequests" }, NOW)).toEqual({ status: "retry", code: "TooManyRequests", httpStatus: 429, delayMs: 30_000 });
+    expect(classifyApns(429, h(), { reason: "TooManyRequests" }, NOW)).toStrictEqual({ status: "retry", code: "TooManyRequests", httpStatus: 429 });
     expect(classifyApns(503, h(), { reason: "ServiceUnavailable" }, NOW)).toEqual({ status: "retry", code: "ServiceUnavailable", httpStatus: 503, delayMs: 900_000 });
     expect(classifyApns(502, h(), "garbage", NOW)).toMatchObject({ status: "retry", code: "HTTP_502" });
   });
@@ -391,13 +398,14 @@ describe("FCM sender", () => {
     const h = (o: Record<string, string> = {}): Headers => new Headers(o);
     const err = (status: string, details: unknown[] = []) => ({ error: { status, details } });
     expect(classifyFcm(200, h(), { name: "projects/p/messages/1" }, NOW)).toEqual({ status: "sent", providerMessageId: "projects/p/messages/1", httpStatus: 200 });
-    expect(classifyFcm(200, h(), {}, NOW)).toMatchObject({ status: "sent", providerMessageId: undefined });
+    expect(classifyFcm(200, h(), {}, NOW)).toStrictEqual({ status: "sent", httpStatus: 200 });
     const fcmError = (code: string) => ({ "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError", errorCode: code });
     expect(classifyFcm(404, h(), err("NOT_FOUND", [fcmError("UNREGISTERED")]), NOW)).toEqual({ status: "invalid", code: "UNREGISTERED", httpStatus: 404 });
     const badToken = err("INVALID_ARGUMENT", [fcmError("INVALID_ARGUMENT"), { fieldViolations: [{ field: "message.token" }] }]);
     expect(classifyFcm(400, h(), badToken, NOW)).toEqual({ status: "invalid", code: "INVALID_ARGUMENT", httpStatus: 400 });
     expect(classifyFcm(400, h(), err("INVALID_ARGUMENT", [{ fieldViolations: [{ field: "message.android.ttl" }] }]), NOW)).toEqual({ status: "failed", code: "INVALID_ARGUMENT", httpStatus: 400 });
     expect(classifyFcm(429, h(), err("RESOURCE_EXHAUSTED", [fcmError("QUOTA_EXCEEDED")]), NOW)).toEqual({ status: "retry", code: "QUOTA_EXCEEDED", httpStatus: 429, delayMs: 60_000 });
+    expect(classifyFcm(503, h(), err("UNAVAILABLE", [fcmError("UNAVAILABLE")]), NOW)).toStrictEqual({ status: "retry", code: "UNAVAILABLE", httpStatus: 503 });
     expect(classifyFcm(503, h({ "retry-after": "20" }), err("UNAVAILABLE", [fcmError("UNAVAILABLE")]), NOW)).toEqual({ status: "retry", code: "UNAVAILABLE", httpStatus: 503, delayMs: 20_000 });
     expect(classifyFcm(401, h(), err("UNAUTHENTICATED"), NOW)).toEqual({ status: "retry", code: "UNAUTHENTICATED", httpStatus: 401 });
     expect(classifyFcm(403, h(), "x", NOW)).toEqual({ status: "failed", code: "HTTP_403", httpStatus: 403 });
@@ -542,7 +550,7 @@ describe("sender dispatch and the custom-provider contract", () => {
   test("parses each sender result and refuses anything else", () => {
     expect(parseSendResult({ status: "sent", providerMessageId: "x", httpStatus: 200, extra: 1 })).toEqual({ status: "sent", providerMessageId: "x", httpStatus: 200 });
     expect(parseSendResult({ status: "retry", code: "503", delayMs: 5000 })).toEqual({ status: "retry", code: "503", delayMs: 5000, httpStatus: undefined });
-    expect(parseSendResult({ status: "retry", delayMs: -5 })).toMatchObject({ delayMs: undefined });
+    expect(parseSendResult({ status: "retry", delayMs: -5 })).toStrictEqual({ status: "retry" });
     expect(parseSendResult({ status: "retry", delayMs: 0 })).toMatchObject({ delayMs: 1000 });
     expect(parseSendResult({ status: "retry", delayMs: 1e12 })).toMatchObject({ delayMs: 86_400_000 });
     expect(parseSendResult({ status: "invalid", code: "GONE", invalidSince: 5 })).toMatchObject({ status: "invalid", code: "GONE", invalidSince: 5 });
@@ -568,7 +576,8 @@ describe("sender dispatch and the custom-provider contract", () => {
     });
     expect(await runSender(base, deps(async () => { throw new Error("boom"); }))).toEqual({ status: "retry", code: "SENDER_ERROR" });
     expect(await runSender(base, deps(async () => 42))).toEqual({ status: "failed", code: "SENDER_BAD_RESULT" });
-    expect(await runSender({ ...base, senderHandle: undefined }, deps(run))).toEqual({ status: "failed", code: "PROVIDER_NOT_CONFIGURED" });
+    const { senderHandle, ...unhandled } = base;
+    expect(await runSender(unhandled, deps(run))).toEqual({ status: "failed", code: "PROVIDER_NOT_CONFIGURED" });
   });
 
   test("never sends after expiry or to a device that is gone, disabled or invalid", async () => {

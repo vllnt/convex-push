@@ -60,19 +60,25 @@ export function parseSendResult(value: unknown): SendResult | null {
     const field: unknown = Reflect.get(value, key);
     return typeof field === "number" && Number.isFinite(field) && field >= 0 ? field : undefined;
   };
+  const code = text("code");
+  const httpStatus = count("httpStatus");
+  const http = httpStatus === undefined ? {} : { httpStatus };
+  const coded = { ...(code === undefined ? {} : { code }), ...http };
   switch (value.status) {
     case "sent": {
-      return { status: "sent", providerMessageId: text("providerMessageId"), httpStatus: count("httpStatus") };
+      const providerMessageId = text("providerMessageId");
+      return { status: "sent", ...(providerMessageId === undefined ? {} : { providerMessageId }), ...http };
     }
     case "retry": {
       const delayMs = count("delayMs");
-      return { status: "retry", code: text("code"), delayMs: delayMs === undefined ? undefined : clampDelay(delayMs), httpStatus: count("httpStatus") };
+      return { status: "retry", ...coded, ...(delayMs === undefined ? {} : { delayMs: clampDelay(delayMs) }) };
     }
     case "invalid": {
-      return { status: "invalid", code: text("code"), httpStatus: count("httpStatus"), invalidSince: count("invalidSince") };
+      const invalidSince = count("invalidSince");
+      return { status: "invalid", ...coded, ...(invalidSince === undefined ? {} : { invalidSince }) };
     }
     case "failed": {
-      return { status: "failed", code: text("code"), httpStatus: count("httpStatus") };
+      return { status: "failed", ...coded };
     }
     default: {
       return null;
@@ -87,8 +93,8 @@ async function sendCustom(job: Job, address: Extract<DeviceAddress, { platform: 
     returned = await deps.runCustom(job.senderHandle, {
       provider: address.provider,
       address: address.address,
-      title: job.title,
-      body: job.body,
+      ...(job.title === undefined ? {} : { title: job.title }),
+      ...(job.body === undefined ? {} : { body: job.body }),
       data: job.data,
       options: job.options,
       attempt: job.attempts + 1,
@@ -116,7 +122,14 @@ export async function runSender(job: Job, deps: SenderDeps): Promise<SendResult>
   if (job.device.status !== "active") {
     return { status: "failed", code: job.device.status === "disabled" ? "DEVICE_DISABLED" : "DEVICE_INVALID" };
   }
-  const content: PushContent = { title: job.title, body: job.body, data: job.data, options: job.options, overrides: job.overrides };
+  const { body, overrides, title } = job;
+  const content: PushContent = {
+    ...(title === undefined ? {} : { title }),
+    ...(body === undefined ? {} : { body }),
+    data: job.data,
+    options: job.options,
+    ...(overrides === undefined ? {} : { overrides }),
+  };
   const { address } = job.device;
   switch (address.platform) {
     case "apns": {

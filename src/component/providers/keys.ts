@@ -1,18 +1,9 @@
+import type { env } from "../_generated/server.js";
 import { sha256Hex } from "../crypto/codec.js";
 import { isJsonObject } from "./payload.js";
 
 /** The component's environment variables, as bound at mount. Every one is optional. */
-export interface PushEnv {
-  readonly APNS_KEY_P8?: string;
-  readonly APNS_KEY_ID?: string;
-  readonly APNS_TEAM_ID?: string;
-  readonly APNS_SANDBOX_KEY_P8?: string;
-  readonly APNS_SANDBOX_KEY_ID?: string;
-  readonly FCM_SERVICE_ACCOUNT_JSON?: string;
-  readonly VAPID_PUBLIC_KEY?: string;
-  readonly VAPID_PRIVATE_KEY?: string;
-  readonly VAPID_SUBJECT?: string;
-}
+export type PushEnv = Partial<Omit<typeof env, "CONVEX_CLOUD_URL" | "CONVEX_SITE_URL">>;
 
 /** Apple token-auth key for one environment. */
 export interface ApnsKey {

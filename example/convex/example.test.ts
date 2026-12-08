@@ -102,7 +102,7 @@ async function drain(t: T): Promise<void> {
 function isMutationHandle(h: string): h is FunctionHandle<"mutation"> {
   return h.startsWith("function://");
 }
-/** The component's own register, callable from inside a running send action (where `api.example` does not resolve). */
+/** The component's own register, callable from inside a running send action (where `api.mutations` does not resolve). */
 const registerHandle = "function://push;mutations:register";
 if (!isMutationHandle(registerHandle)) throw new Error("bad handle");
 
@@ -128,15 +128,15 @@ const web = (n: number) => ({ platform: "webpush" as const, endpoint: `https://p
 const hook = (n: number) => ({ platform: "custom" as const, provider: "webhook", address: `https://hook.example/d/${String(n)}` });
 
 async function registerAll(t: T, subjectRef = "u1") {
-  const ios = await t.mutation(api.example.registerDevice, { subjectRef, appRef: "ios", address: apns(1) });
-  const android = await t.mutation(api.example.registerDevice, { subjectRef, appRef: "android", address: fcm(1) });
-  const browser = await t.mutation(api.example.registerDevice, { subjectRef, appRef: "web", address: web(1) });
-  const desktop = await t.mutation(api.example.registerDevice, { subjectRef, appRef: "desktop", address: hook(1) });
+  const ios = await t.mutation(api.mutations.registerDevice, { subjectRef, appRef: "ios", address: apns(1) });
+  const android = await t.mutation(api.mutations.registerDevice, { subjectRef, appRef: "android", address: fcm(1) });
+  const browser = await t.mutation(api.mutations.registerDevice, { subjectRef, appRef: "web", address: web(1) });
+  const desktop = await t.mutation(api.mutations.registerDevice, { subjectRef, appRef: "desktop", address: hook(1) });
   return { ios: ios.deviceId, android: android.deviceId, browser: browser.deviceId, desktop: desktop.deviceId };
 }
 
 async function statusOf(t: T, messageId: string) {
-  const s = await t.query(api.example.status, { messageId });
+  const s = await t.query(api.queries.status, { messageId });
   if (!s) throw new Error("no status");
   return s;
 }
@@ -150,14 +150,14 @@ test("published test support exposes registration assets", () => {
 describe("device registry", () => {
   test("dedupes by address, reassigns to a new subject, and never returns addresses", async () => {
     const t = setup();
-    const first = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "ios", address: apns(1), locale: "fr-FR" });
+    const first = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "ios", address: apns(1), locale: "fr-FR" });
     expect(first.created).toBe(true);
-    const again = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "ios", address: apns(1) });
+    const again = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "ios", address: apns(1) });
     expect(again).toEqual({ deviceId: first.deviceId, created: false });
-    const moved = await t.mutation(api.example.registerDevice, { subjectRef: "u2", appRef: "ios", address: apns(1) });
+    const moved = await t.mutation(api.mutations.registerDevice, { subjectRef: "u2", appRef: "ios", address: apns(1) });
     expect(moved.deviceId).toBe(first.deviceId);
-    expect(await t.query(api.example.listDevices, { subjectRef: "u1" })).toEqual([]);
-    const listed = await t.query(api.example.listDevices, { subjectRef: "u2" });
+    expect(await t.query(api.queries.listDevices, { subjectRef: "u1" })).toEqual([]);
+    const listed = await t.query(api.queries.listDevices, { subjectRef: "u2" });
     expect(listed).toEqual([
       expect.objectContaining({ deviceId: first.deviceId, appRef: "ios", platform: "apns", status: "active", locale: "fr-FR" }),
     ]);
@@ -166,66 +166,66 @@ describe("device registry", () => {
 
   test("a rotated token with a known installRef replaces its row", async () => {
     const t = setup();
-    const a = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1), installRef: "install-1" });
-    const b = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(2), installRef: "install-1" });
+    const a = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1), installRef: "install-1" });
+    const b = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(2), installRef: "install-1" });
     expect(b).toEqual({ deviceId: a.deviceId, created: false });
-    expect(await t.query(api.example.listDevices, { subjectRef: "u1" })).toHaveLength(1);
-    const c = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(3) });
+    expect(await t.query(api.queries.listDevices, { subjectRef: "u1" })).toHaveLength(1);
+    const c = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(3) });
     expect(c.created).toBe(true);
-    const otherApp = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "web", address: web(1), installRef: "install-1" });
+    const otherApp = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "web", address: web(1), installRef: "install-1" });
     expect(otherApp.created).toBe(true);
-    const rotatedWeb = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "web", address: web(2), installRef: "install-1" });
+    const rotatedWeb = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "web", address: web(2), installRef: "install-1" });
     expect(rotatedWeb).toEqual({ deviceId: otherApp.deviceId, created: false });
   });
 
   test("a changed installRef or locale updates the row", async () => {
     const t = setup();
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "web", address: web(1), locale: "en" });
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "web", address: web(1), installRef: "i-2" });
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "web", address: web(1), locale: "de" });
-    expect((await t.query(api.example.listDevices, { subjectRef: "u1" }))[0]).toMatchObject({ locale: "de", installRef: "i-2" });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "web", address: web(1), locale: "en" });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "web", address: web(1), installRef: "i-2" });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "web", address: web(1), locale: "de" });
+    expect((await t.query(api.queries.listDevices, { subjectRef: "u1" }))[0]).toMatchObject({ locale: "de", installRef: "i-2" });
   });
 
   test("lastSeenAt is refreshed on every registration", async () => {
     const t = setup();
-    const { deviceId } = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "web", address: web(1) });
-    const [before] = await t.query(api.example.listDevices, { subjectRef: "u1" });
+    const { deviceId } = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "web", address: web(1) });
+    const [before] = await t.query(api.queries.listDevices, { subjectRef: "u1" });
     vi.advanceTimersByTime(60_000);
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "web", address: web(1) });
-    const [after] = await t.query(api.example.listDevices, { subjectRef: "u1" });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "web", address: web(1) });
+    const [after] = await t.query(api.queries.listDevices, { subjectRef: "u1" });
     expect(after?.deviceId).toBe(deviceId);
     expect(after?.lastSeenAt).toBe((before?.lastSeenAt ?? 0) + 60_000);
   });
 
   test("disabled stays disabled for the same subject, resets on reassignment; status filter", async () => {
     const t = setup();
-    const { deviceId } = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
-    expect(await t.mutation(api.example.setDeviceStatus, { deviceId, status: "disabled", subjectRef: "other" })).toEqual({ updated: false });
-    expect(await t.mutation(api.example.setDeviceStatus, { deviceId, status: "disabled" })).toEqual({ updated: true });
-    expect(await t.mutation(api.example.setDeviceStatus, { deviceId: "bogus", status: "active" })).toEqual({ updated: false });
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
-    expect(await t.query(api.example.listDevices, { subjectRef: "u1", status: "disabled" })).toHaveLength(1);
-    await t.mutation(api.example.registerDevice, { subjectRef: "u9", appRef: "android", address: fcm(1) });
-    expect(await t.query(api.example.listDevices, { subjectRef: "u9", status: "active" })).toHaveLength(1);
+    const { deviceId } = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
+    expect(await t.mutation(api.mutations.setDeviceStatus, { deviceId, status: "disabled", subjectRef: "other" })).toEqual({ updated: false });
+    expect(await t.mutation(api.mutations.setDeviceStatus, { deviceId, status: "disabled" })).toEqual({ updated: true });
+    expect(await t.mutation(api.mutations.setDeviceStatus, { deviceId: "bogus", status: "active" })).toEqual({ updated: false });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
+    expect(await t.query(api.queries.listDevices, { subjectRef: "u1", status: "disabled" })).toHaveLength(1);
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u9", appRef: "android", address: fcm(1) });
+    expect(await t.query(api.queries.listDevices, { subjectRef: "u9", status: "active" })).toHaveLength(1);
   });
 
   test("unregister by id or address, with an owner check", async () => {
     const t = setup();
-    const { deviceId } = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "web", address: web(1) });
-    expect(await t.mutation(api.example.unregisterDevice, { target: { deviceId }, subjectRef: "u2" })).toEqual({ removed: false });
-    expect(await t.mutation(api.example.unregisterDevice, { target: { deviceId } })).toEqual({ removed: true });
-    expect(await t.mutation(api.example.unregisterDevice, { target: { address: web(1) }, subjectRef: "u1" })).toEqual({ removed: true });
-    expect(await t.mutation(api.example.unregisterDevice, { target: { address: web(1) } })).toEqual({ removed: false });
-    expect(await t.mutation(api.example.unregisterDevice, { target: { deviceId: "not-an-id" } })).toEqual({ removed: false });
-    await expect(t.mutation(api.example.unregisterRaw, {})).rejects.toThrow(/exactly one/);
-    await expect(t.mutation(api.example.unregisterRaw, { deviceId: "x", address: fcm(1) })).rejects.toThrow(/exactly one/);
+    const { deviceId } = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "web", address: web(1) });
+    expect(await t.mutation(api.mutations.unregisterDevice, { target: { deviceId }, subjectRef: "u2" })).toEqual({ removed: false });
+    expect(await t.mutation(api.mutations.unregisterDevice, { target: { deviceId } })).toEqual({ removed: true });
+    expect(await t.mutation(api.mutations.unregisterDevice, { target: { address: web(1) }, subjectRef: "u1" })).toEqual({ removed: true });
+    expect(await t.mutation(api.mutations.unregisterDevice, { target: { address: web(1) } })).toEqual({ removed: false });
+    expect(await t.mutation(api.mutations.unregisterDevice, { target: { deviceId: "not-an-id" } })).toEqual({ removed: false });
+    await expect(t.mutation(api.mutations.unregisterRaw, {})).rejects.toThrow(/exactly one/);
+    await expect(t.mutation(api.mutations.unregisterRaw, { deviceId: "x", address: fcm(1) })).rejects.toThrow(/exactly one/);
   });
 
   test("refuses unknown apps, mismatched platforms and malformed addresses", async () => {
     const t = setup();
-    const reg = (appRef: string, address: Parameters<typeof t.mutation<typeof api.example.registerDevice>>[1]["address"], extra = {}) =>
-      t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef, address, ...extra });
+    const reg = (appRef: string, address: Parameters<typeof t.mutation<typeof api.mutations.registerDevice>>[1]["address"], extra = {}) =>
+      t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef, address, ...extra });
     await expect(reg("watch", apns(1))).rejects.toThrow(/UNKNOWN_APP|not configured/);
     for (const appRef of ["toString", "constructor", "__proto__", "hasOwnProperty"]) {
       await expect(reg(appRef, apns(1))).rejects.toThrow(/UNKNOWN_APP|not configured/);
@@ -241,21 +241,21 @@ describe("device registry", () => {
     await expect(reg("desktop", { ...hook(1), address: "" })).rejects.toThrow(/address must be/);
     await expect(reg("android", fcm(1), { locale: "x".repeat(65) })).rejects.toThrow(/locale/);
     await expect(reg("android", fcm(1), { installRef: "" })).rejects.toThrow(/installRef/);
-    await expect(t.mutation(api.example.registerDevice, { subjectRef: "", appRef: "android", address: fcm(1) })).rejects.toThrow(/subjectRef/);
-    await expect(t.mutation(api.example.registerRaw, { subjectRef: "u1", appRef: "x".repeat(300), address: fcm(1) })).rejects.toThrow(/appRef/);
-    await expect(t.query(api.example.listDevices, { subjectRef: "u1", limit: 0 })).rejects.toThrow(/limit/);
+    await expect(t.mutation(api.mutations.registerDevice, { subjectRef: "", appRef: "android", address: fcm(1) })).rejects.toThrow(/subjectRef/);
+    await expect(t.mutation(api.mutations.registerRaw, { subjectRef: "u1", appRef: "x".repeat(300), address: fcm(1) })).rejects.toThrow(/appRef/);
+    await expect(t.query(api.queries.listDevices, { subjectRef: "u1", limit: 0 })).rejects.toThrow(/limit/);
   });
 
   test("two mounts are isolated", async () => {
     const t = setup();
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
-    expect(await t.query(api.example.listDevices, { subjectRef: "u1", partner: true })).toEqual([]);
-    const partnerDevice = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1), partner: true });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
+    expect(await t.query(api.queries.listDevices, { subjectRef: "u1", partner: true })).toEqual([]);
+    const partnerDevice = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1), partner: true });
     expect(partnerDevice.created).toBe(true);
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi", partner: true });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi", partner: true });
     expect(sent.deliveries).toBe(1);
-    expect(await t.query(api.example.status, { messageId: sent.messageId })).toBeNull();
-    expect(await t.query(api.example.status, { messageId: sent.messageId, partner: true })).not.toBeNull();
+    expect(await t.query(api.queries.status, { messageId: sent.messageId })).toBeNull();
+    expect(await t.query(api.queries.status, { messageId: sent.messageId, partner: true })).not.toBeNull();
   });
 });
 
@@ -263,7 +263,7 @@ describe("sending through the built-in providers and a custom provider", () => {
   test("fans out to APNs, FCM, Web Push and the custom provider; all end sent", async () => {
     const t = setup();
     const devices = await registerAll(t);
-    const sent = await t.mutation(api.example.send, {
+    const sent = await t.mutation(api.mutations.send, {
       subjectRef: "u1",
       title: "Support replied",
       body: "Your ticket has an answer",
@@ -289,40 +289,40 @@ describe("sending through the built-in providers and a custom provider", () => {
     expect(apnsCall?.url.pathname).toBe(`/3/device/${apns(1).token}`);
     expect(new Headers(apnsCall?.init.headers).get("apns-collapse-id")).toBe("ticket:42");
     expect(hits("oauth2.googleapis.com")).toBe(1);
-    const events = await t.query(api.example.hookEvents, {});
+    const events = await t.query(api.queries.hookEvents, {});
     expect(events).toHaveLength(4);
     expect(events.every((e) => e.status === "sent" && e.messageId === sent.messageId)).toBe(true);
     expect(JSON.stringify(events)).not.toMatch(/Support replied|ticketRef|answer/);
-    const summary = await t.query(api.example.listBySubject, { subjectRef: "u1" });
+    const summary = await t.query(api.queries.listBySubject, { subjectRef: "u1" });
     expect(summary).toEqual([expect.objectContaining({ messageId: sent.messageId, sent: 4, queued: 0, failed: 0, invalid: 0 })]);
   });
 
   test("the idempotency key returns the first message", async () => {
     const t = setup();
     await registerAll(t);
-    const a = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi", idempotencyKey: "reply:1" });
-    const b = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi", idempotencyKey: "reply:1" });
+    const a = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi", idempotencyKey: "reply:1" });
+    const b = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi", idempotencyKey: "reply:1" });
     expect(b).toEqual({ messageId: a.messageId, deliveries: 4, deduplicated: true });
   });
 
   test("named devices: only active ones, unknown ids ignored", async () => {
     const t = setup();
     const d = await registerAll(t);
-    await t.mutation(api.example.setDeviceStatus, { deviceId: d.android, status: "disabled" });
-    const sent = await t.mutation(api.example.send, { deviceIds: [d.ios, d.android, d.ios, "nope"], title: "Hi" });
+    await t.mutation(api.mutations.setDeviceStatus, { deviceId: d.android, status: "disabled" });
+    const sent = await t.mutation(api.mutations.send, { deviceIds: [d.ios, d.android, d.ios, "nope"], title: "Hi" });
     expect(sent.deliveries).toBe(1);
-    await expect(t.mutation(api.example.send, { deviceIds: [], title: "Hi" })).rejects.toThrow(/deviceIds/);
+    await expect(t.mutation(api.mutations.send, { deviceIds: [], title: "Hi" })).rejects.toThrow(/deviceIds/);
   });
 
   test("a subject with no device gets zero deliveries", async () => {
     const t = setup();
-    expect(await t.mutation(api.example.send, { subjectRef: "nobody", title: "Hi" })).toMatchObject({ deliveries: 0 });
+    expect(await t.mutation(api.mutations.send, { subjectRef: "nobody", title: "Hi" })).toMatchObject({ deliveries: 0 });
   });
 
   test("a silent push is background on APNs, data-only on FCM, refused on Web Push", async () => {
     const t = setup();
     await registerAll(t);
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", data: { sync: true } });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", data: { sync: true } });
     await drain(t);
     const byPlatform = Object.fromEntries((await statusOf(t, sent.messageId)).deliveries.map((d) => [d.platform, d]));
     expect(byPlatform.webpush).toMatchObject({ status: "failed", errorCode: "SILENT_NOT_SUPPORTED", attempts: 0 });
@@ -338,7 +338,7 @@ describe("sending through the built-in providers and a custom provider", () => {
     const t = setup();
     vi.unstubAllEnvs();
     await registerAll(t);
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi" });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi" });
     await drain(t);
     const codes = (await statusOf(t, sent.messageId)).deliveries.map((d) => [d.platform, d.status, d.errorCode]);
     expect(codes).toEqual(
@@ -349,14 +349,14 @@ describe("sending through the built-in providers and a custom provider", () => {
         ["custom", "sent", undefined],
       ]),
     );
-    expect(await t.query(api.example.hookEvents, {})).toHaveLength(4);
+    expect(await t.query(api.queries.hookEvents, {})).toHaveLength(4);
   });
 
   test("keys removed after enqueue, or malformed, fail at send time", async () => {
     const t = setup();
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "ios", address: apns(1) });
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi" });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "ios", address: apns(1) });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi" });
     vi.stubEnv("FCM_SERVICE_ACCOUNT_JSON", "{not json");
     vi.stubEnv("APNS_KEY_P8", "not a key");
     await drain(t);
@@ -366,18 +366,18 @@ describe("sending through the built-in providers and a custom provider", () => {
 
   test("a device whose appRef the client does not know fails with APP_NOT_CONFIGURED", async () => {
     const t = setup();
-    await t.mutation(api.example.registerRaw, { subjectRef: "u1", appRef: "legacy", address: fcm(1) });
-    await t.mutation(api.example.registerRaw, { subjectRef: "u1", appRef: "desktop", address: { platform: "custom", provider: "other", address: "x" } });
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi" });
+    await t.mutation(api.mutations.registerRaw, { subjectRef: "u1", appRef: "legacy", address: fcm(1) });
+    await t.mutation(api.mutations.registerRaw, { subjectRef: "u1", appRef: "desktop", address: { platform: "custom", provider: "other", address: "x" } });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi" });
     await drain(t);
     expect((await statusOf(t, sent.messageId)).deliveries.map((d) => d.errorCode)).toEqual(["APP_NOT_CONFIGURED", "APP_NOT_CONFIGURED"]);
   });
 
   test("a custom app whose provider has no sender fails with PROVIDER_NOT_CONFIGURED", async () => {
     const t = setup();
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1), partner: true });
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi", partner: true });
-    const status = await t.query(api.example.status, { messageId: sent.messageId, partner: true });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1), partner: true });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi", partner: true });
+    const status = await t.query(api.queries.status, { messageId: sent.messageId, partner: true });
     expect(status?.deliveries[0]).toMatchObject({ status: "failed", errorCode: "PROVIDER_NOT_CONFIGURED", provider: "webhook" });
   });
 
@@ -385,46 +385,46 @@ describe("sending through the built-in providers and a custom provider", () => {
     const t = setup();
     await registerAll(t, "u1");
     await registerAll(t, "u2");
-    const results = await t.mutation(api.example.sendBatch, { subjectRefs: ["u1", "u2"], title: "Hi" });
+    const results = await t.mutation(api.mutations.sendBatch, { subjectRefs: ["u1", "u2"], title: "Hi" });
     expect(results.map((r) => r.deliveries)).toEqual([0, 4]);
-    await expect(t.mutation(api.example.sendBatch, { subjectRefs: Array.from({ length: 101 }, (_, i) => `s${String(i)}`), title: "Hi" })).rejects.toThrow(
+    await expect(t.mutation(api.mutations.sendBatch, { subjectRefs: Array.from({ length: 101 }, (_, i) => `s${String(i)}`), title: "Hi" })).rejects.toThrow(
       /at most 100/,
     );
   });
 
   test("a subject fans out to its first 100 devices; sendBatch refuses more than 100 deliveries", async () => {
     const t = setup();
-    for (let i = 0; i < 101; i++) await t.mutation(api.example.registerDevice, { subjectRef: "big", appRef: "android", address: fcm(i) });
+    for (let i = 0; i < 101; i++) await t.mutation(api.mutations.registerDevice, { subjectRef: "big", appRef: "android", address: fcm(i) });
     const twice = ["big", "big"];
-    const deduped = await t.mutation(api.example.sendBatch, { subjectRefs: twice, title: "Hi", idempotencyKey: "once" });
+    const deduped = await t.mutation(api.mutations.sendBatch, { subjectRefs: twice, title: "Hi", idempotencyKey: "once" });
     expect(deduped.map((r) => [r.deliveries, r.deduplicated])).toEqual([
       [100, false],
       [100, true],
     ]);
     expect(logs.join("\n")).toContain("message.device_cap");
-    await expect(t.mutation(api.example.sendBatch, { subjectRefs: twice, title: "Hi" })).rejects.toThrow(/more than 100 deliveries/);
+    await expect(t.mutation(api.mutations.sendBatch, { subjectRefs: twice, title: "Hi" })).rejects.toThrow(/more than 100 deliveries/);
   }, 30_000);
 
   test("sendBatch refuses the message that would pass 100 deliveries before writing it", async () => {
     const t = setup();
-    for (let i = 0; i < 100; i++) await t.mutation(api.example.registerDevice, { subjectRef: "big", appRef: "android", address: fcm(i) });
-    await t.mutation(api.example.registerDevice, { subjectRef: "one", appRef: "android", address: fcm(1000) });
+    for (let i = 0; i < 100; i++) await t.mutation(api.mutations.registerDevice, { subjectRef: "big", appRef: "android", address: fcm(i) });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "one", appRef: "android", address: fcm(1000) });
     logs = [];
-    await expect(t.mutation(api.example.sendBatch, { subjectRefs: ["big", "one"], title: "Hi" })).rejects.toThrow(/more than 100 deliveries/);
+    await expect(t.mutation(api.mutations.sendBatch, { subjectRefs: ["big", "one"], title: "Hi" })).rejects.toThrow(/more than 100 deliveries/);
     // On a real backend writing the extra message's deliveries first ran out of system operations.
     expect(logs.filter((line) => line.includes("message.enqueued"))).toHaveLength(1);
-    expect(await t.query(api.example.listBySubject, { subjectRef: "big" })).toEqual([]);
+    expect(await t.query(api.queries.listBySubject, { subjectRef: "big" })).toEqual([]);
   }, 30_000);
 
   test("listBySubject is newest first with a limit", async () => {
     const t = setup();
-    const first = await t.mutation(api.example.send, { subjectRef: "u1", title: "1" });
-    const second = await t.mutation(api.example.send, { subjectRef: "u1", title: "2" });
-    const list = await t.query(api.example.listBySubject, { subjectRef: "u1", limit: 1 });
+    const first = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "1" });
+    const second = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "2" });
+    const list = await t.query(api.queries.listBySubject, { subjectRef: "u1", limit: 1 });
     expect(list.map((m) => m.messageId)).toEqual([second.messageId]);
     expect(first.messageId).not.toBe(second.messageId);
-    await expect(t.query(api.example.listBySubject, { subjectRef: "u1", limit: 101 })).rejects.toThrow(/limit/);
-    expect(await t.query(api.example.status, { messageId: "nope" })).toBeNull();
+    await expect(t.query(api.queries.listBySubject, { subjectRef: "u1", limit: 101 })).rejects.toThrow(/limit/);
+    expect(await t.query(api.queries.status, { messageId: "nope" })).toBeNull();
   });
 });
 
@@ -432,15 +432,15 @@ describe("validation at enqueue", () => {
   test("rawJson must be a JSON object and the size check runs after it is merged", async () => {
     const t = setup();
     await registerAll(t);
-    await expect(t.mutation(api.example.send, { subjectRef: "u1", title: "Hi", overrides: { apns: { rawJson: "{bad" } } })).rejects.toThrow(/INVALID_RAW_JSON|rawJson/);
-    await expect(t.mutation(api.example.send, { subjectRef: "u1", title: "Hi", overrides: { fcm: { rawJson: "[1]" } } })).rejects.toThrow(/rawJson/);
-    await expect(t.mutation(api.example.send, { subjectRef: "u1", title: "Hi", overrides: { webpush: { rawJson: "3" } } })).rejects.toThrow(/rawJson/);
+    await expect(t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi", overrides: { apns: { rawJson: "{bad" } } })).rejects.toThrow(/INVALID_RAW_JSON|rawJson/);
+    await expect(t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi", overrides: { fcm: { rawJson: "[1]" } } })).rejects.toThrow(/rawJson/);
+    await expect(t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi", overrides: { webpush: { rawJson: "3" } } })).rejects.toThrow(/rawJson/);
     const pad = JSON.stringify({ pad: "x".repeat(4070) });
-    await expect(t.mutation(api.example.send, { subjectRef: "u1", title: "Hi", overrides: { apns: { rawJson: pad } } })).rejects.toThrow(
+    await expect(t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi", overrides: { apns: { rawJson: pad } } })).rejects.toThrow(
       /apns payload is \d+ bytes, over its 4096-byte limit/,
     );
-    expect(await t.query(api.example.listBySubject, { subjectRef: "u1" })).toEqual([]);
-    const ok = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi", overrides: { apns: { rawJson: '{"aps":{"relevance-score":0.8}}' } } });
+    expect(await t.query(api.queries.listBySubject, { subjectRef: "u1" })).toEqual([]);
+    const ok = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi", overrides: { apns: { rawJson: '{"aps":{"relevance-score":0.8}}' } } });
     await drain(t);
     expect(JSON.parse(String(calls.find((c) => c.url.host === "api.push.apple.com")?.init.body)).aps["relevance-score"]).toBe(0.8);
     expect(ok.deliveries).toBe(4);
@@ -448,7 +448,7 @@ describe("validation at enqueue", () => {
 
   test("refuses bad fields with coded errors", async () => {
     const t = setup();
-    const send = (args: Record<string, unknown>) => t.mutation(api.example.send, { subjectRef: "u1", title: "Hi", ...args });
+    const send = (args: Record<string, unknown>) => t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi", ...args });
     await expect(send({ subjectRef: "" })).rejects.toThrow(/subjectRef/);
     await expect(send({ subjectRef: undefined })).rejects.toThrow(/subjectRef/);
     await expect(send({ title: "x".repeat(1025) })).rejects.toThrow(/title/);
@@ -459,10 +459,10 @@ describe("validation at enqueue", () => {
     await expect(send({ data: { ["k".repeat(257)]: 1 } })).rejects.toThrow(/data keys/);
     await expect(send({ data: Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`k${String(i)}`, i])) })).rejects.toThrow(/at most 100 keys/);
     for (const key of ["$x", "é", "a\u0001b"]) {
-      await expect(t.mutation(api.example.sendWithDataKey, { subjectRef: "u1", key })).rejects.toThrow(/INVALID_DATA/);
+      await expect(t.mutation(api.mutations.sendWithDataKey, { subjectRef: "u1", key })).rejects.toThrow(/INVALID_DATA/);
     }
-    await expect(t.mutation(api.example.sendWithDataKey, { subjectRef: "u1", key: "$x", batch: true })).rejects.toThrow(/INVALID_DATA/);
-    expect(await t.mutation(api.example.sendWithDataKey, { subjectRef: "u1", key: "_x" })).toBe(1);
+    await expect(t.mutation(api.mutations.sendWithDataKey, { subjectRef: "u1", key: "$x", batch: true })).rejects.toThrow(/INVALID_DATA/);
+    expect(await t.mutation(api.mutations.sendWithDataKey, { subjectRef: "u1", key: "_x" })).toBe(1);
     await expect(send({ collapseKey: "x".repeat(65) })).rejects.toThrow(/collapseKey/);
     await expect(send({ collapseKey: "" })).rejects.toThrow(/collapseKey/);
     await expect(send({ ttlSeconds: -1 })).rejects.toThrow(/ttlSeconds/);
@@ -471,34 +471,34 @@ describe("validation at enqueue", () => {
     await expect(send({ idempotencyKey: "" })).rejects.toThrow(/idempotencyKey/);
     await expect(send({ deviceIds: Array.from({ length: 101 }, (_, i) => String(i)) })).rejects.toThrow(/deviceIds/);
     const raw = { subjectRef: "u1", title: "Hi", maxAttempts: 5, maxParallelism: 10, appRef: "android", provider: "p", handle: "function://;example:webhookSender" };
-    await expect(t.mutation(api.example.sendRaw, { ...raw, maxAttempts: 0 })).rejects.toThrow(/maxAttempts/);
-    await expect(t.mutation(api.example.sendRaw, { ...raw, maxParallelism: 101 })).rejects.toThrow(/maxParallelism/);
-    await expect(t.mutation(api.example.sendRaw, { ...raw, appRef: "" })).rejects.toThrow(/appRef/);
-    await expect(t.mutation(api.example.sendRaw, { ...raw, provider: "" })).rejects.toThrow(/provider/);
-    await expect(t.mutation(api.example.sendRaw, { ...raw, handle: "example:webhookSender" })).rejects.toThrow(/needs a function handle/);
-    await expect(t.mutation(api.example.sendRaw, { ...raw, onDeliveryHandle: "example:onDelivery" })).rejects.toThrow(/onDeliveryHandle/);
-    expect(await t.mutation(api.example.sendRaw, raw)).toMatchObject({ deliveries: 0 });
+    await expect(t.mutation(api.mutations.sendRaw, { ...raw, maxAttempts: 0 })).rejects.toThrow(/maxAttempts/);
+    await expect(t.mutation(api.mutations.sendRaw, { ...raw, maxParallelism: 101 })).rejects.toThrow(/maxParallelism/);
+    await expect(t.mutation(api.mutations.sendRaw, { ...raw, appRef: "" })).rejects.toThrow(/appRef/);
+    await expect(t.mutation(api.mutations.sendRaw, { ...raw, provider: "" })).rejects.toThrow(/provider/);
+    await expect(t.mutation(api.mutations.sendRaw, { ...raw, handle: "example:webhookSender" })).rejects.toThrow(/needs a function handle/);
+    await expect(t.mutation(api.mutations.sendRaw, { ...raw, onDeliveryHandle: "example:onDelivery" })).rejects.toThrow(/onDeliveryHandle/);
+    expect(await t.mutation(api.mutations.sendRaw, raw)).toMatchObject({ deliveries: 0 });
   });
 });
 
 describe("retries, expiry and dead devices", () => {
   test("retry until the attempt limit, then failed with the last code; the hook runs once", async () => {
     const t = setup();
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
     respond("hook.example", new Response("", { status: 503 }), new Response("", { status: 503 }), new Response("", { status: 503 }));
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi" });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi" });
     await drain(t);
     expect((await statusOf(t, sent.messageId)).deliveries[0]).toMatchObject({ status: "failed", attempts: 3, errorCode: "503", httpStatus: 503 });
     expect(hits("hook.example")).toBe(3);
-    expect(await t.query(api.example.hookEvents, {})).toEqual([expect.objectContaining({ status: "failed", errorCode: "503" })]);
+    expect(await t.query(api.queries.hookEvents, {})).toEqual([expect.objectContaining({ status: "failed", errorCode: "503" })]);
   });
 
   test("a throttle then success ends sent on the second attempt after a one-minute backoff", async () => {
     const t = setup();
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
     respond("hook.example", new Response("", { status: 429 }), new Response("", { status: 202 }));
     const start = Date.now();
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi" });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi" });
     for (let i = 0; i < 30; i++) {
       await t.finishInProgressScheduledFunctions();
       vi.advanceTimersByTime(1000);
@@ -514,17 +514,17 @@ describe("retries, expiry and dead devices", () => {
 
   test("a retry that would land after the message expires ends as TTL_EXPIRED", async () => {
     const t = setup();
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
     respond("hook.example", new Response("", { status: 503 }), new Response("", { status: 503 }));
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi", ttlSeconds: 90 });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi", ttlSeconds: 90 });
     await drain(t);
     expect((await statusOf(t, sent.messageId)).deliveries[0]).toMatchObject({ status: "failed", attempts: 2, errorCode: "TTL_EXPIRED" });
   });
 
   test("a message whose window passed before its first attempt is never sent", async () => {
     const t = setup();
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi", ttlSeconds: 0 });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi", ttlSeconds: 0 });
     vi.advanceTimersByTime(60_000);
     await drain(t);
     expect((await statusOf(t, sent.messageId)).deliveries[0]).toMatchObject({ status: "failed", errorCode: "TTL_EXPIRED" });
@@ -533,64 +533,64 @@ describe("retries, expiry and dead devices", () => {
 
   test("a custom sender that throws counts as a retry", async () => {
     const t = setup();
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
     respond("hook.example", new TypeError("connection reset"), new TypeError("connection reset"), new TypeError("connection reset"));
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi" });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi" });
     await drain(t);
     expect((await statusOf(t, sent.messageId)).deliveries[0]).toMatchObject({ status: "failed", attempts: 3, errorCode: "SENDER_ERROR" });
   });
 
   test("custom sender results: invalid marks the device invalid; failed is final; next registration restores", async () => {
     const t = setup();
-    const { deviceId } = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
+    const { deviceId } = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
     respond("hook.example", new Response("", { status: 410 }));
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi" });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi" });
     await drain(t);
     expect((await statusOf(t, sent.messageId)).deliveries[0]).toMatchObject({ status: "invalid", errorCode: "GONE", attempts: 1 });
-    expect(await t.query(api.example.listDevices, { subjectRef: "u1" })).toEqual([expect.objectContaining({ deviceId, status: "invalid", invalidCode: "GONE" })]);
-    expect((await t.mutation(api.example.send, { subjectRef: "u1", title: "Again" })).deliveries).toBe(0);
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
-    const [restored] = await t.query(api.example.listDevices, { subjectRef: "u1" });
+    expect(await t.query(api.queries.listDevices, { subjectRef: "u1" })).toEqual([expect.objectContaining({ deviceId, status: "invalid", invalidCode: "GONE" })]);
+    expect((await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Again" })).deliveries).toBe(0);
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
+    const [restored] = await t.query(api.queries.listDevices, { subjectRef: "u1" });
     expect(restored?.status).toBe("active");
     expect(restored).not.toHaveProperty("invalidCode");
     respond("hook.example", new Response("", { status: 400 }));
-    const failed = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi" });
+    const failed = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi" });
     await drain(t);
     expect((await statusOf(t, failed.messageId)).deliveries[0]).toMatchObject({ status: "failed", errorCode: "400", attempts: 1 });
   });
 
   test("APNs 410 marks the device invalid unless it registered again after Apple's timestamp", async () => {
     const t = setup();
-    const { deviceId } = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "ios", address: apns(1) });
+    const { deviceId } = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "ios", address: apns(1) });
     respond("api.push.apple.com", Response.json({ reason: "Unregistered", timestamp: Date.now() - 86_400_000 }, { status: 410 }));
-    const kept = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi" });
+    const kept = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi" });
     await drain(t);
     expect((await statusOf(t, kept.messageId)).deliveries[0]).toMatchObject({ status: "invalid", errorCode: "Unregistered" });
-    expect((await t.query(api.example.listDevices, { subjectRef: "u1" }))[0]).toMatchObject({ deviceId, status: "active" });
+    expect((await t.query(api.queries.listDevices, { subjectRef: "u1" }))[0]).toMatchObject({ deviceId, status: "active" });
     respond("api.push.apple.com", Response.json({ reason: "Unregistered", timestamp: Date.now() }, { status: 410 }));
-    await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi" });
+    await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi" });
     await drain(t);
-    expect((await t.query(api.example.listDevices, { subjectRef: "u1" }))[0]).toMatchObject({ status: "invalid", invalidCode: "Unregistered" });
+    expect((await t.query(api.queries.listDevices, { subjectRef: "u1" }))[0]).toMatchObject({ status: "invalid", invalidCode: "Unregistered" });
   });
 
   test("FCM UNREGISTERED and Web Push 410 invalidate; FCM 503 honours Retry-After", async () => {
     const t = setup();
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "web", address: web(1) });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "web", address: web(1) });
     respond("fcm.googleapis.com", Response.json({ error: { status: "UNAVAILABLE" } }, { status: 503, headers: { "retry-after": "10" } }));
     respond("fcm.googleapis.com", Response.json({ error: { status: "NOT_FOUND", details: [{ errorCode: "UNREGISTERED" }] } }, { status: 404 }));
     respond("push.example", new Response("", { status: 410 }));
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi" });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi" });
     await drain(t);
     const byPlatform = Object.fromEntries((await statusOf(t, sent.messageId)).deliveries.map((d) => [d.platform, d]));
     expect(byPlatform.fcm).toMatchObject({ status: "invalid", errorCode: "UNREGISTERED", attempts: 2 });
     expect(byPlatform.webpush).toMatchObject({ status: "invalid", errorCode: "GONE" });
-    expect((await t.query(api.example.listDevices, { subjectRef: "u1", status: "invalid" })).length).toBe(2);
+    expect((await t.query(api.queries.listDevices, { subjectRef: "u1", status: "invalid" })).length).toBe(2);
   });
 
   test("a dead-token answer for a token the app has since rotated leaves the new token active", async () => {
     const t = setup();
-    const { deviceId } = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1), installRef: "install-1" });
+    const { deviceId } = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1), installRef: "install-1" });
     const recorded = globalThis.fetch;
     vi.stubGlobal("fetch", async (input: string, init: RequestInit = {}) => {
       if (new URL(String(input)).host !== "fcm.googleapis.com") return recorded(input, init);
@@ -598,10 +598,10 @@ describe("retries, expiry and dead devices", () => {
       await t.run((ctx) => ctx.runMutation(registerHandle, { subjectRef: "u1", appRef: "android", address: fcm(2), installRef: "install-1" }));
       return Response.json({ error: { status: "NOT_FOUND", details: [{ errorCode: "UNREGISTERED" }] } }, { status: 404 });
     });
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi" });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi" });
     await drain(t);
     expect((await statusOf(t, sent.messageId)).deliveries[0]).toMatchObject({ status: "invalid", errorCode: "UNREGISTERED" });
-    expect(await t.query(api.example.listDevices, { subjectRef: "u1" })).toEqual([expect.objectContaining({ deviceId, status: "active" })]);
+    expect(await t.query(api.queries.listDevices, { subjectRef: "u1" })).toEqual([expect.objectContaining({ deviceId, status: "active" })]);
   });
 
   test("a burst of BadDeviceToken or DeviceTokenNotForTopic for one APNs app pauses that app instead of killing every device", async () => {
@@ -609,16 +609,16 @@ describe("retries, expiry and dead devices", () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     const t = setup();
     for (let i = 0; i < 21; i++) {
-      await t.mutation(api.example.registerDevice, { subjectRef: `u${String(i)}`, appRef: "ios", address: apns(i) });
+      await t.mutation(api.mutations.registerDevice, { subjectRef: `u${String(i)}`, appRef: "ios", address: apns(i) });
       respond("api.push.apple.com", Response.json({ reason: i % 2 === 0 ? "BadDeviceToken" : "DeviceTokenNotForTopic" }, { status: 400 }));
     }
-    for (let i = 0; i < 21; i++) await t.mutation(api.example.send, { subjectRef: `u${String(i)}`, title: "Hi" });
+    for (let i = 0; i < 21; i++) await t.mutation(api.mutations.send, { subjectRef: `u${String(i)}`, title: "Hi" });
     await drain(t);
-    const all = await Promise.all(Array.from({ length: 21 }, (_, i) => t.query(api.example.listDevices, { subjectRef: `u${String(i)}` })));
+    const all = await Promise.all(Array.from({ length: 21 }, (_, i) => t.query(api.queries.listDevices, { subjectRef: `u${String(i)}` })));
     const statuses = all.flat().map((d) => d.status);
     expect(statuses.filter((s) => s === "invalid")).toHaveLength(20);
     expect(statuses.filter((s) => s === "active")).toHaveLength(1);
-    const next = await t.mutation(api.example.send, { subjectRef: "u20", title: "Hi" });
+    const next = await t.mutation(api.mutations.send, { subjectRef: "u20", title: "Hi" });
     const status = await statusOf(t, next.messageId);
     expect(status.deliveries[0]).toMatchObject({ status: "failed", errorCode: "APP_PAUSED" });
     expect(logs.join("\n")).toContain("app.paused");
@@ -626,9 +626,9 @@ describe("retries, expiry and dead devices", () => {
 
   test("a device that moves to another subject after enqueue is not sent the first subject's message", async () => {
     const t = setup();
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "For u1 only" });
-    await t.mutation(api.example.registerDevice, { subjectRef: "u2", appRef: "android", address: fcm(1) });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "For u1 only" });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u2", appRef: "android", address: fcm(1) });
     await drain(t);
     expect((await statusOf(t, sent.messageId)).deliveries[0]).toMatchObject({ status: "failed", errorCode: "DEVICE_REASSIGNED" });
     expect(hits("fcm.googleapis.com")).toBe(0);
@@ -636,11 +636,11 @@ describe("retries, expiry and dead devices", () => {
 
   test("a device disabled after enqueue is skipped; a device removed after enqueue is gone", async () => {
     const t = setup();
-    const a = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
-    const b = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "web", address: web(1) });
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi" });
-    await t.mutation(api.example.setDeviceStatus, { deviceId: a.deviceId, status: "disabled" });
-    await t.mutation(api.example.unregisterDevice, { target: { deviceId: b.deviceId } });
+    const a = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
+    const b = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "web", address: web(1) });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi" });
+    await t.mutation(api.mutations.setDeviceStatus, { deviceId: a.deviceId, status: "disabled" });
+    await t.mutation(api.mutations.unregisterDevice, { target: { deviceId: b.deviceId } });
     await drain(t);
     const codes = (await statusOf(t, sent.messageId)).deliveries.map((d) => d.errorCode).sort();
     expect(codes).toEqual(["DEVICE_DISABLED", "DEVICE_GONE"]);
@@ -648,17 +648,17 @@ describe("retries, expiry and dead devices", () => {
 
   test("the per-device fuse delays sends to one device past 60 a minute", async () => {
     const t = setup();
-    const { deviceId } = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
+    const { deviceId } = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
     let last = "";
-    for (let i = 0; i < 61; i++) last = (await t.mutation(api.example.send, { deviceIds: [deviceId], title: String(i) })).messageId;
+    for (let i = 0; i < 61; i++) last = (await t.mutation(api.mutations.send, { deviceIds: [deviceId], title: String(i) })).messageId;
     const delayed = (await statusOf(t, last)).deliveries[0];
     expect(delayed?.nextAttemptAt).toBeGreaterThan(Date.now());
   });
 
   test("a send the fuse would delay past the message's expiry fails at once with TTL_EXPIRED", async () => {
     const t = setup();
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
-    const results = await t.mutation(api.example.sendBatch, { subjectRefs: Array.from({ length: 91 }, () => "u1"), title: "Hi", ttlSeconds: 0 });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
+    const results = await t.mutation(api.mutations.sendBatch, { subjectRefs: Array.from({ length: 91 }, () => "u1"), title: "Hi", ttlSeconds: 0 });
     const deliveries = await Promise.all(results.map(async (r) => (await statusOf(t, r.messageId)).deliveries[0]));
     expect(deliveries.slice(0, 89).every((d) => d?.errorCode === undefined)).toBe(true);
     expect(deliveries.slice(89).map((d) => [d?.errorCode, d?.nextAttemptAt])).toEqual([
@@ -669,17 +669,17 @@ describe("retries, expiry and dead devices", () => {
 
   test("a send that fails TTL_EXPIRED does not use up the device's send capacity", async () => {
     const t = setup();
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
     // 89 of these are queued (60 now, 29 within the 30 s window of ttlSeconds 0); 2 fail TTL_EXPIRED.
-    await t.mutation(api.example.sendBatch, { subjectRefs: Array.from({ length: 91 }, () => "u1"), title: "a", ttlSeconds: 0 });
-    const more = await t.mutation(api.example.sendBatch, { subjectRefs: Array.from({ length: 100 }, () => "u1"), title: "b", ttlSeconds: 0 });
+    await t.mutation(api.mutations.sendBatch, { subjectRefs: Array.from({ length: 91 }, () => "u1"), title: "a", ttlSeconds: 0 });
+    const more = await t.mutation(api.mutations.sendBatch, { subjectRefs: Array.from({ length: 100 }, () => "u1"), title: "b", ttlSeconds: 0 });
     const codes = await Promise.all(more.map(async (r) => (await statusOf(t, r.messageId)).deliveries[0]?.errorCode));
     const expired = codes.filter((code) => code === "TTL_EXPIRED").length;
     expect(expired).toBeGreaterThanOrEqual(98);
     // Only queued sends hold capacity (one per second past the first 60), so
     // the next send waits about 30 s, not 30 s more for every expired one.
     const queued = 89 + 100 - expired;
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "c" });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "c" });
     const delivery = (await statusOf(t, sent.messageId)).deliveries[0];
     expect(delivery?.status).toBe("queued");
     expect((delivery?.nextAttemptAt ?? 0) - Date.now()).toBeGreaterThan((queued - 60) * 1000);
@@ -691,16 +691,16 @@ describe("retries, expiry and dead devices", () => {
 describe("extension points", () => {
   test("a hook that throws leaves the delivery record in place", async () => {
     const t = setup();
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi", failingHook: true });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(1) });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi", failingHook: true });
     await drain(t);
     expect((await statusOf(t, sent.messageId)).deliveries[0]).toMatchObject({ status: "sent", attempts: 1 });
   });
 
   test("the custom sender receives the contract arguments and an idempotency key", async () => {
     const t = setup();
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(7) });
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi", body: "There", data: { k: 1 } });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "desktop", address: hook(7) });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi", body: "There", data: { k: 1 } });
     await drain(t);
     const call = calls.find((c) => c.url.host === "hook.example");
     expect(call?.url.pathname).toBe("/d/7");
@@ -715,25 +715,25 @@ describe("cancel, scrub and prune", () => {
   test("cancel ends queued deliveries as CANCELLED and the queued job then does nothing", async () => {
     const t = setup();
     await registerAll(t);
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi" });
-    expect(await t.mutation(api.example.cancel, { messageId: sent.messageId })).toEqual({ cancelled: 4 });
-    expect(await t.mutation(api.example.cancel, { messageId: sent.messageId })).toEqual({ cancelled: 0 });
-    expect(await t.mutation(api.example.cancel, { messageId: "nope" })).toEqual({ cancelled: 0 });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi" });
+    expect(await t.mutation(api.mutations.cancel, { messageId: sent.messageId })).toEqual({ cancelled: 4 });
+    expect(await t.mutation(api.mutations.cancel, { messageId: sent.messageId })).toEqual({ cancelled: 0 });
+    expect(await t.mutation(api.mutations.cancel, { messageId: "nope" })).toEqual({ cancelled: 0 });
     await drain(t);
     expect(calls).toHaveLength(0);
     const status = await statusOf(t, sent.messageId);
     expect(status.deliveries.every((d) => d.status === "failed" && d.errorCode === "CANCELLED")).toBe(true);
     expect(status.scrubbedAt).toBeDefined();
-    expect(await t.query(api.example.hookEvents, {})).toHaveLength(4);
+    expect(await t.query(api.queries.hookEvents, {})).toHaveLength(4);
   });
 
   test("content is kept when scrubbing is off, erased when on", async () => {
     const t = setup();
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1), partner: true });
-    const kept = await t.mutation(api.example.send, { subjectRef: "u1", title: "Keep me", partner: true });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1), partner: true });
+    const kept = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Keep me", partner: true });
     expect(await dumpTables(t, "pushPartner")).toContain("Keep me");
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
-    await t.mutation(api.example.send, { subjectRef: "u1", title: "Erase me", body: "secret body", data: { secretData: "x" } });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
+    await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Erase me", body: "secret body", data: { secretData: "x" } });
     await drain(t);
     const dump = await dumpTables(t);
     expect(dump).not.toMatch(/Erase me|secret body|secretData/);
@@ -742,27 +742,27 @@ describe("cancel, scrub and prune", () => {
 
   test("prune deletes old expired messages, deliveries, long-invalid devices and expired tokens, in batches", async () => {
     const t = setup();
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1), partner: true });
-    await t.mutation(api.example.send, { subjectRef: "u1", title: "1", ttlSeconds: 60, partner: true });
-    await t.mutation(api.example.send, { subjectRef: "u1", title: "2", ttlSeconds: 60, partner: true });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1), partner: true });
+    await t.mutation(api.mutations.send, { subjectRef: "u1", title: "1", ttlSeconds: 60, partner: true });
+    await t.mutation(api.mutations.send, { subjectRef: "u1", title: "2", ttlSeconds: 60, partner: true });
     await drain(t);
     vi.advanceTimersByTime(60_000 + 86_400_000);
-    await t.mutation(api.example.send, { subjectRef: "u1", title: "live", partner: true });
+    await t.mutation(api.mutations.send, { subjectRef: "u1", title: "live", partner: true });
     vi.advanceTimersByTime(5000);
-    expect(await t.mutation(api.example.prune, { partner: true, batch: 3 })).toEqual({ deleted: 3, more: true });
+    expect(await t.mutation(api.mutations.prune, { partner: true, batch: 3 })).toEqual({ deleted: 3, more: true });
     await drain(t);
     const partnerLeft: Record<string, { title?: string }[]> = JSON.parse(await dumpTables(t, "pushPartner"));
     expect(partnerLeft.messages?.map((m) => m.title)).toEqual(["live"]);
-    expect(await t.mutation(api.example.prune, { partner: true, batch: 1 })).toEqual({ deleted: 0, more: false });
-    await expect(t.mutation(api.example.prune, { partner: true, batch: 0 })).rejects.toThrow(/batch/);
+    expect(await t.mutation(api.mutations.prune, { partner: true, batch: 1 })).toEqual({ deleted: 0, more: false });
+    await expect(t.mutation(api.mutations.prune, { partner: true, batch: 0 })).rejects.toThrow(/batch/);
 
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "ios", address: apns(1) });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "ios", address: apns(1) });
     respond("api.push.apple.com", Response.json({ reason: "Unregistered" }, { status: 410 }));
-    await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi" });
+    await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi" });
     await drain(t);
     expect(await dumpTables(t)).toMatch(/"providerTokens":\[\{/);
     vi.advanceTimersByTime(31 * 86_400_000);
-    const pruned = await t.mutation(api.example.prune, {});
+    const pruned = await t.mutation(api.mutations.prune, {});
     expect(pruned.more).toBe(false);
     const left: Record<string, unknown[]> = JSON.parse(await dumpTables(t));
     expect([left.devices, left.messages, left.deliveries, left.providerTokens]).toEqual([[], [], [], []]);
@@ -770,28 +770,28 @@ describe("cancel, scrub and prune", () => {
 
   test("the daily cron prunes with the default retention", async () => {
     const t = setup();
-    await t.mutation(api.example.send, { subjectRef: "u1", title: "old" });
-    await expect(t.mutation(api.example.prune, {})).resolves.toEqual({ deleted: 0, more: false });
+    await t.mutation(api.mutations.send, { subjectRef: "u1", title: "old" });
+    await expect(t.mutation(api.mutations.prune, {})).resolves.toEqual({ deleted: 0, more: false });
   });
 });
 
 describe("provider tokens and secrets", () => {
   test("one cached APNs token serves many sends; ExpiredProviderToken mints a new one", async () => {
     const t = setup();
-    const ios = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "ios", address: apns(1) });
-    const iosDev = await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "ios-dev", address: apns(2) });
-    const first = await t.mutation(api.example.send, { subjectRef: "u1", title: "1" });
+    const ios = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "ios", address: apns(1) });
+    const iosDev = await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "ios-dev", address: apns(2) });
+    const first = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "1" });
     await drain(t);
     const sandbox = (await statusOf(t, first.messageId)).deliveries.find((d) => d.deviceId === iosDev.deviceId);
     expect(sandbox).toMatchObject({ status: "sent", providerMessageId: "apns-1" });
-    await t.mutation(api.example.send, { subjectRef: "u1", title: "2" });
+    await t.mutation(api.mutations.send, { subjectRef: "u1", title: "2" });
     await drain(t);
     const auth = calls.map((c) => new Headers(c.init.headers).get("authorization"));
     expect(new Set(auth).size).toBe(1);
     expect(calls.map((c) => c.url.host).sort()).toEqual(["api.push.apple.com", "api.push.apple.com", "api.sandbox.push.apple.com", "api.sandbox.push.apple.com"]);
     vi.advanceTimersByTime(10_000);
     respond("api.push.apple.com", Response.json({ reason: "ExpiredProviderToken" }, { status: 403 }));
-    const again = await t.mutation(api.example.send, { deviceIds: [ios.deviceId], title: "3" });
+    const again = await t.mutation(api.mutations.send, { deviceIds: [ios.deviceId], title: "3" });
     await drain(t);
     expect((await statusOf(t, again.messageId)).deliveries[0]).toMatchObject({ status: "sent", attempts: 2 });
     const after = calls.slice(4).map((c) => new Headers(c.init.headers).get("authorization"));
@@ -801,11 +801,11 @@ describe("provider tokens and secrets", () => {
 
   test("the Google access token is exchanged once and reused", async () => {
     const t = setup();
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
-    await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi" });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(1) });
+    await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi" });
     await drain(t);
-    await t.mutation(api.example.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(2) });
-    await t.mutation(api.example.send, { subjectRef: "u1", title: "Hi" });
+    await t.mutation(api.mutations.registerDevice, { subjectRef: "u1", appRef: "android", address: fcm(2) });
+    await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Hi" });
     await drain(t);
     expect(hits("oauth2.googleapis.com")).toBe(1);
     expect(hits("fcm.googleapis.com")).toBe(3);
@@ -818,7 +818,7 @@ describe("provider tokens and secrets", () => {
     respond("fcm.googleapis.com", Response.json({ error: { status: "UNAUTHENTICATED" } }, { status: 401 }));
     respond("push.example", new Response("down", { status: 500 }));
     respond("hook.example", new Error("connection reset"));
-    const sent = await t.mutation(api.example.send, { subjectRef: "u1", title: "Private title", body: "Private body", data: { privateKey: "private-value" } });
+    const sent = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Private title", body: "Private body", data: { privateKey: "private-value" } });
     await drain(t);
     expect((await statusOf(t, sent.messageId)).deliveries.map((x) => [x.status, x.attempts])).toEqual([
       ["sent", 2],
@@ -830,9 +830,9 @@ describe("provider tokens and secrets", () => {
     respond("fcm.googleapis.com", Response.json({ error: { status: "INVALID_ARGUMENT" } }, { status: 400 }));
     respond("push.example", new Response(null, { status: 404 }));
     for (let i = 0; i < 5; i++) respond("hook.example", new Error("connection reset"));
-    const terminal = await t.mutation(api.example.send, { subjectRef: "u1", title: "Private title", body: "Private body", data: { privateKey: "private-value" } });
-    const cancelled = await t.mutation(api.example.send, { subjectRef: "u1", title: "Private title", body: "Private body" });
-    await t.mutation(api.example.cancel, { messageId: cancelled.messageId });
+    const terminal = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Private title", body: "Private body", data: { privateKey: "private-value" } });
+    const cancelled = await t.mutation(api.mutations.send, { subjectRef: "u1", title: "Private title", body: "Private body" });
+    await t.mutation(api.mutations.cancel, { messageId: cancelled.messageId });
     await drain(t);
     expect((await statusOf(t, terminal.messageId)).deliveries.map((x) => x.status).sort()).toEqual(["failed", "failed", "invalid", "invalid"]);
     const jwt = new Headers(calls.find((c) => c.url.host === "api.push.apple.com")?.init.headers).get("authorization")?.replace("bearer ", "") ?? "";
@@ -847,14 +847,14 @@ describe("provider tokens and secrets", () => {
     expect(mounts.map((m) => m.mount)).toContain("push/apnsPool");
     expect(stored).toMatch(/push\/apnsPool: .*"fnArgs":\{"deliveryId"/);
     expect(stored).toMatch(/^push: .*"name":"internal_mutations:scrub"/m);
-    expect(stored).toMatch(/^push: .*"name":"example:onDelivery"/m);
+    expect(stored).toMatch(/^push: .*"name":"internal_mutations:onDelivery"/m);
     for (const s of [...secrets, ...content]) expect(stored).not.toContain(s);
     expect(await dumpTables(t)).toMatch(/"providerTokens":\[\{.*"cipher"/);
     const returned = JSON.stringify([
-      await t.query(api.example.status, { messageId: sent.messageId }),
-      await t.query(api.example.listDevices, { subjectRef: "u1" }),
-      await t.query(api.example.listBySubject, { subjectRef: "u1" }),
-      await t.query(api.example.hookEvents, {}),
+      await t.query(api.queries.status, { messageId: sent.messageId }),
+      await t.query(api.queries.listDevices, { subjectRef: "u1" }),
+      await t.query(api.queries.listBySubject, { subjectRef: "u1" }),
+      await t.query(api.queries.hookEvents, {}),
     ]);
     for (const s of [...secrets, ...content, ...addresses]) expect(returned).not.toContain(s);
     const logged = logs.join("\n");

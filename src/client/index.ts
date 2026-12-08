@@ -148,7 +148,7 @@ export class Push {
     return {
       apps: Object.entries(this.options.apps).map(([appRef, app]) => ({ appRef, app })),
       providers,
-      onDeliveryHandle: this.options.onDelivery ? await createFunctionHandle(this.options.onDelivery) : undefined,
+      ...(this.options.onDelivery ? { onDeliveryHandle: await createFunctionHandle(this.options.onDelivery) } : {}),
       maxAttempts: this.options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
       maxParallelism: this.options.maxParallelism ?? DEFAULT_MAX_PARALLELISM,
       scrub: this.options.scrubContent ?? true,
@@ -157,7 +157,8 @@ export class Push {
 
   private withDefaults(message: SendMessage): SendMessage {
     checkDataKeys(message);
-    return { ...message, ttlSeconds: message.ttlSeconds ?? this.options.defaultTtlSeconds };
+    const ttlSeconds = message.ttlSeconds ?? this.options.defaultTtlSeconds;
+    return ttlSeconds === undefined ? message : { ...message, ttlSeconds };
   }
 
   /**

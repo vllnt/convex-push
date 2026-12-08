@@ -48,7 +48,7 @@ async function seed(t: T, maxAttempts = 5, onDeliveryHandle?: string): Promise<{
       expiresAt: now + 3_600_000,
       maxAttempts,
       scrub: true,
-      onDeliveryHandle,
+      ...(onDeliveryHandle === undefined ? {} : { onDeliveryHandle }),
     });
     const deliveryId = await ctx.db.insert("deliveries", {
       messageId,

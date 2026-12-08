@@ -10,6 +10,7 @@ import {
   deviceStatus,
   deviceView,
   type DeliveryView,
+  type MessageStatus,
   messageOptions,
   messageStatus,
   messageSummary,
@@ -26,19 +27,31 @@ function checkLimit(limit: number | undefined): number {
 }
 
 function toDeliveryView(d: Doc<"deliveries">): DeliveryView {
+  const { errorCode, httpStatus, nextAttemptAt, provider, providerMessageId, sentAt } = d;
   return {
     deliveryId: d._id,
     deviceId: d.deviceId,
     platform: d.platform,
-    provider: d.provider,
+    ...(provider === undefined ? {} : { provider }),
     status: d.status,
     attempts: d.attempts,
-    providerMessageId: d.providerMessageId,
-    errorCode: d.errorCode,
-    httpStatus: d.httpStatus,
-    nextAttemptAt: d.nextAttemptAt,
-    sentAt: d.sentAt,
+    ...(providerMessageId === undefined ? {} : { providerMessageId }),
+    ...(errorCode === undefined ? {} : { errorCode }),
+    ...(httpStatus === undefined ? {} : { httpStatus }),
+    ...(nextAttemptAt === undefined ? {} : { nextAttemptAt }),
+    ...(sentAt === undefined ? {} : { sentAt }),
     updatedAt: d.updatedAt,
+  };
+}
+
+/** The fields `status` and `listBySubject` both return for a message. */
+function messageHead(message: Doc<"messages">): Pick<MessageStatus, "createdAt" | "expiresAt" | "messageId" | "scrubbedAt"> {
+  const { scrubbedAt } = message;
+  return {
+    messageId: message._id,
+    createdAt: message._creationTime,
+    expiresAt: message.expiresAt,
+    ...(scrubbedAt === undefined ? {} : { scrubbedAt }),
   };
 }
 
@@ -55,10 +68,7 @@ export const status = query({
       .withIndex("by_message", (q) => q.eq("messageId", message._id))
       .take(MAX_DEVICES_PER_MESSAGE);
     return {
-      messageId: message._id,
-      createdAt: message._creationTime,
-      expiresAt: message.expiresAt,
-      scrubbedAt: message.scrubbedAt,
+      ...messageHead(message),
       deliveries: deliveries.map(toDeliveryView),
     };
   },
@@ -101,10 +111,7 @@ export const listBySubject = query({
           .take(MAX_DEVICES_PER_MESSAGE);
         const count = (s: Doc<"deliveries">["status"]): number => deliveries.filter((d) => d.status === s).length;
         return {
-          messageId: m._id,
-          createdAt: m._creationTime,
-          expiresAt: m.expiresAt,
-          scrubbedAt: m.scrubbedAt,
+          ...messageHead(m),
           queued: count("queued"),
           sent: count("sent"),
           failed: count("failed"),
@@ -149,20 +156,22 @@ export const loadJob = internalQuery({
     const message = await ctx.db.get("messages", delivery.messageId);
     if (!message) return null;
     const device = await ctx.db.get("devices", delivery.deviceId);
+    const { apns, provider, senderHandle } = delivery;
+    const { body, overrides, title } = message;
     return {
       deliveryId: delivery._id,
       messageId: message._id,
       platform: delivery.platform,
-      provider: delivery.provider,
-      senderHandle: delivery.senderHandle,
-      apns: delivery.apns,
+      ...(provider === undefined ? {} : { provider }),
+      ...(senderHandle === undefined ? {} : { senderHandle }),
+      ...(apns === undefined ? {} : { apns }),
       attempts: delivery.attempts,
       expiresAt: message.expiresAt,
-      title: message.title,
-      body: message.body,
+      ...(title === undefined ? {} : { title }),
+      ...(body === undefined ? {} : { body }),
       data: message.data,
       options: message.options,
-      overrides: message.overrides,
+      ...(overrides === undefined ? {} : { overrides }),
       device: device
         ? { status: device.status, address: device.address, addressHash: device.addressHash, reassigned: device.subjectRef !== delivery.subjectRef }
         : null,

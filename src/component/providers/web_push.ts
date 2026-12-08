@@ -42,11 +42,13 @@ export async function webPushTopic(job: Pick<WebPushJob, "content" | "messageId"
  */
 export function classifyWebPush(status: number, headers: Headers, now: number): SendResult {
   if (status >= 200 && status < 300) {
-    return { status: "sent", providerMessageId: headers.get("location") ?? undefined, httpStatus: status };
+    const providerMessageId = headers.get("location");
+    return { status: "sent", ...(providerMessageId === null ? {} : { providerMessageId }), httpStatus: status };
   }
   if (status === 404 || status === 410) return { status: "invalid", code: status === 404 ? "NOT_FOUND" : "GONE", httpStatus: status };
   if (status === 401 || status === 403 || status === 429 || status >= 500) {
-    return { status: "retry", code: `HTTP_${String(status)}`, httpStatus: status, delayMs: parseRetryAfter(headers.get("retry-after"), now) };
+    const delayMs = parseRetryAfter(headers.get("retry-after"), now);
+    return { status: "retry", code: `HTTP_${String(status)}`, httpStatus: status, ...(delayMs === undefined ? {} : { delayMs }) };
   }
   return { status: "failed", code: status === 413 ? "PAYLOAD_TOO_LARGE" : `HTTP_${String(status)}`, httpStatus: status };
 }
