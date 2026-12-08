@@ -1,6 +1,7 @@
 import { v } from "convex/values";
+
 import { internal } from "./_generated/api.js";
-import { env, internalAction } from "./_generated/server.js";
+import { env as environment, internalAction } from "./_generated/server.js";
 import { createTokenCache } from "./providers/token_cache.js";
 import { actionDeps, type Job, runSender } from "./senders.js";
 import { type DeliverOutcome, deliverOutcome } from "./validators.js";
@@ -12,22 +13,30 @@ import { type DeliverOutcome, deliverOutcome } from "./validators.js";
  */
 export const deliver = internalAction({
   args: { deliveryId: v.id("deliveries") },
-  returns: deliverOutcome,
   handler: async (ctx, args): Promise<DeliverOutcome> => {
-    const job: Job | null = await ctx.runQuery(internal.queries.loadJob, { deliveryId: args.deliveryId });
+    const job: Job | null = await ctx.runQuery(internal.queries.loadJob, {
+      deliveryId: args.deliveryId,
+    });
     if (!job) return { status: "skip" };
     const cache = createTokenCache(
       {
-        load: (slot) => ctx.runQuery(internal.queries.loadToken, slot),
-        store: (slot, row) => ctx.runMutation(internal.internal_mutations.storeToken, { ...slot, ...row }),
         drop: async (slot) => {
           await ctx.runMutation(internal.internal_mutations.dropToken, slot);
         },
+        load: (slot) => ctx.runQuery(internal.queries.loadToken, slot),
+        store: (slot, row) =>
+          ctx.runMutation(internal.internal_mutations.storeToken, {
+            ...slot,
+            ...row,
+          }),
       },
       () => Date.now(),
     );
-    const result = await runSender(job, actionDeps(ctx, env, cache));
+    const result = await runSender(job, actionDeps(ctx, environment, cache));
     // A sender only runs when the job has a device.
-    return result.status === "invalid" && job.device ? { ...result, addressHash: job.device.addressHash } : result;
+    return result.status === "invalid" && job.device
+      ? { ...result, addressHash: job.device.addressHash }
+      : result;
   },
+  returns: deliverOutcome,
 });

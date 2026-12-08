@@ -11,16 +11,26 @@ const CACHE_SALT = utf8("@vllnt/convex-push token cache v1");
  * @param credentialRef - The credential fingerprint, bound into the key.
  * @returns A non-extractable AES-GCM key.
  */
-export async function deriveCacheKey(secret: string, credentialRef: string): Promise<CryptoKey> {
-  const raw = await hkdf(CACHE_SALT, utf8(secret), utf8(credentialRef), 32);
-  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+export async function deriveCacheKey(
+  secret: string,
+  credentialRef: string,
+): Promise<CryptoKey> {
+  const raw = await hkdf(
+    { ikm: utf8(secret), salt: CACHE_SALT },
+    utf8(credentialRef),
+    32,
+  );
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, [
+    "encrypt",
+    "decrypt",
+  ]);
 }
 
 /** A sealed token as stored in `providerTokens`. */
-export interface Sealed {
+export type Sealed = {
   cipher: ArrayBuffer;
   iv: ArrayBuffer;
-}
+};
 
 /**
  * Encrypt a token with a fresh 12-byte IV.
@@ -29,9 +39,17 @@ export interface Sealed {
  * @param aad - Bound associated data (credential and audience), so a row cannot be swapped.
  * @returns Ciphertext and IV.
  */
-export async function seal(key: CryptoKey, token: string, aad: string): Promise<Sealed> {
+export async function seal(
+  key: CryptoKey,
+  token: string,
+  aad: string,
+): Promise<Sealed> {
   const iv: Bytes = crypto.getRandomValues(new Uint8Array(12));
-  const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: utf8(aad) }, key, utf8(token));
+  const cipher = await crypto.subtle.encrypt(
+    { additionalData: utf8(aad), iv, name: "AES-GCM" },
+    key,
+    utf8(token),
+  );
   return { cipher, iv: iv.buffer };
 }
 
@@ -42,10 +60,14 @@ export async function seal(key: CryptoKey, token: string, aad: string): Promise<
  * @param aad - The associated data used at sealing.
  * @returns The token, or `null` when the key or data do not match.
  */
-export async function open(key: CryptoKey, sealed: Sealed, aad: string): Promise<string | null> {
+export async function open(
+  key: CryptoKey,
+  sealed: Sealed,
+  aad: string,
+): Promise<null | string> {
   try {
     const plain = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: toBytes(sealed.iv), additionalData: utf8(aad) },
+      { additionalData: utf8(aad), iv: toBytes(sealed.iv), name: "AES-GCM" },
       key,
       toBytes(sealed.cipher),
     );

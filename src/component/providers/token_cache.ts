@@ -1,39 +1,52 @@
-import { deriveCacheKey, open, type Sealed, seal } from "../crypto/token_seal.js";
+import {
+  deriveCacheKey,
+  open,
+  seal,
+  type Sealed,
+} from "../crypto/token_seal.js";
 import type { SendResult } from "../validators.js";
 
 /** A freshly minted provider token and when to stop using it. */
 export type Minted =
-  | { ok: false; result: SendResult }
-  | { ok: true; token: string; refreshAfter: number; expiresAt: number };
+  | { expiresAt: number; ok: true; refreshAfter: number; token: string }
+  | { ok: false; result: SendResult };
 
 /** A token from the cache, or the sender result to return when none can be had. */
-export type TokenRead = { ok: false; result: SendResult } | { ok: true; token: string };
+export type TokenRead =
+  { ok: false; result: SendResult } | { ok: true; token: string };
 
 /** A stored cache row, as the storage callbacks see it. */
-export interface StoredToken extends Sealed {
-  refreshAfter: number;
+export type StoredToken = {
   expiresAt: number;
-}
+  refreshAfter: number;
+} & Sealed;
 
 /** Which cached token: a credential fingerprint, plus the push service origin for VAPID. */
-export interface TokenSlot {
-  credentialRef: string;
+export type TokenSlot = {
   audience?: string;
-}
+  credentialRef: string;
+};
 
 /** Storage the cache runs on. The action wires these to internal queries and mutations. */
-export interface TokenStorage {
-  load(slot: TokenSlot): Promise<StoredToken | null>;
-  /** Store a minted token. Keeps a fresher row written by a concurrent sender and returns the row that won. */
-  store(slot: TokenSlot, row: StoredToken & { mintedAt: number }): Promise<Sealed>;
+export type TokenStorage = {
   drop(slot: TokenSlot): Promise<void>;
-}
+  load(slot: TokenSlot): Promise<null | StoredToken>;
+  /** Store a minted token. Keeps a fresher row written by a concurrent sender and returns the row that won. */
+  store(
+    slot: TokenSlot,
+    row: StoredToken & { mintedAt: number },
+  ): Promise<Sealed>;
+};
 
 /** The shared provider-token cache used by every built-in sender. */
-export interface TokenCache {
-  get(slot: TokenSlot, secret: string, mint: () => Promise<Minted>): Promise<TokenRead>;
+export type TokenCache = {
   drop(slot: TokenSlot): Promise<void>;
-}
+  get(
+    slot: TokenSlot,
+    secret: string,
+    mint: () => Promise<Minted>,
+  ): Promise<TokenRead>;
+};
 
 function aadFor(slot: TokenSlot): string {
   return `${slot.credentialRef}|${slot.audience ?? ""}`;
@@ -49,27 +62,32 @@ function aadFor(slot: TokenSlot): string {
  * @param now - Clock.
  * @returns The cache.
  */
-export function createTokenCache(storage: TokenStorage, now: () => number): TokenCache {
+export function createTokenCache(
+  storage: TokenStorage,
+  now: () => number,
+): TokenCache {
   return {
+    drop: (slot) => storage.drop(slot),
     async get(slot, secret, mint) {
       const key = await deriveCacheKey(secret, slot.credentialRef);
       const aad = aadFor(slot);
       const row = await storage.load(slot);
       const live = row !== null && now() < row.expiresAt;
       const cached = live ? await open(key, row, aad) : null;
-      if (cached && row && now() < row.refreshAfter) return { ok: true, token: cached };
+      if (cached && row && now() < row.refreshAfter)
+        return { ok: true, token: cached };
       if (live && !cached) await storage.drop(slot);
       const minted = await mint();
       if (!minted.ok) return cached ? { ok: true, token: cached } : minted;
       const sealed = await seal(key, minted.token, aad);
       const winner = await storage.store(slot, {
         ...sealed,
+        expiresAt: minted.expiresAt,
         mintedAt: now(),
         refreshAfter: minted.refreshAfter,
-        expiresAt: minted.expiresAt,
       });
-      return { ok: true, token: (await open(key, winner, aad)) ?? minted.token };
+      const opened = await open(key, winner, aad);
+      return { ok: true, token: opened ?? minted.token };
     },
-    drop: (slot) => storage.drop(slot),
   };
 }

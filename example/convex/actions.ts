@@ -1,4 +1,9 @@
-import { customSendArgs, type SendResult, sendResult } from "../../src/client/index.js";
+import {
+  customSendArgs,
+  type SendResult,
+  sendResult,
+} from "../../src/client/index.js";
+
 import { internalAction } from "./_generated/server.js";
 
 /**
@@ -8,17 +13,46 @@ import { internalAction } from "./_generated/server.js";
  */
 export const webhookSender = internalAction({
   args: customSendArgs,
-  returns: sendResult,
   handler: async (_ctx, args): Promise<SendResult> => {
-    const res = await fetch(args.address, {
+    const response = await fetch(args.address, {
+      // Pairs keep the field order of the README's webhook body.
+      body: JSON.stringify(
+        Object.fromEntries([
+          ["title", args.title],
+          ["body", args.body],
+          ["data", args.data],
+        ]),
+      ),
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": args.deliveryId,
+      },
       method: "POST",
-      headers: { "content-type": "application/json", "idempotency-key": args.deliveryId },
-      body: JSON.stringify({ title: args.title, body: args.body, data: args.data }),
     });
-    const providerMessageId = res.headers.get("x-message-id");
-    if (res.ok) return { status: "sent", ...(providerMessageId === null ? {} : { providerMessageId }), httpStatus: res.status };
-    if (res.status === 404 || res.status === 410) return { status: "invalid", code: "GONE", httpStatus: res.status };
-    if (res.status === 429 || res.status >= 500) return { status: "retry", code: String(res.status), httpStatus: res.status };
-    return { status: "failed", code: String(res.status), httpStatus: res.status };
+    return toSendResult(response);
   },
+  returns: sendResult,
 });
+
+/**
+ * Map the webhook's answer to a sender result.
+ * @param response - The webhook's HTTP response.
+ * @returns The sender result.
+ */
+function toSendResult(response: Response): SendResult {
+  const { headers, ok, status } = response;
+  const providerMessageId = headers.get("x-message-id");
+  if (ok)
+    return {
+      status: "sent",
+      ...(providerMessageId === null ? {} : { providerMessageId }),
+      httpStatus: status,
+    };
+  if (status === 404 || status === 410)
+    return { code: "GONE", httpStatus: status, status: "invalid" };
+  return {
+    code: String(status),
+    httpStatus: status,
+    status: status === 429 || status >= 500 ? "retry" : "failed",
+  };
+}

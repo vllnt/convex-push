@@ -45,7 +45,9 @@ export function concat(...parts: Uint8Array[]): Bytes {
  * @returns A copy.
  */
 export function toBytes(input: ArrayBuffer | Uint8Array): Bytes {
-  return new Uint8Array(input instanceof Uint8Array ? input : new Uint8Array(input));
+  return new Uint8Array(
+    input instanceof Uint8Array ? input : new Uint8Array(input),
+  );
 }
 
 /**
@@ -56,7 +58,10 @@ export function toBytes(input: ArrayBuffer | Uint8Array): Bytes {
 export function base64UrlEncode(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCodePoint(byte);
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+  return btoa(binary)
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
 }
 
 /**
@@ -65,16 +70,17 @@ export function base64UrlEncode(bytes: Uint8Array): string {
  * @returns The bytes, or `null` when the input is not base64.
  */
 export function base64Decode(text: string): Bytes | null {
-  const normalized = text.replaceAll(/\s+/g, "").replaceAll("-", "+").replaceAll("_", "/");
+  const normalized = text
+    .replaceAll(/\s+/g, "")
+    .replaceAll("-", "+")
+    .replaceAll("_", "/");
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(normalized)) return null;
   // Padding is optional and its length is not checked: drop it and pad again.
   const bare = normalized.replace(/=+$/, "");
   if (bare.length % 4 === 1) return null;
   const padded = bare.padEnd(Math.ceil(bare.length / 4) * 4, "=");
-  const binary = atob(padded);
-  const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
-  return out;
+  // eslint-disable-next-line unicorn/prefer-code-point -- atob returns one UTF-16 unit per byte; charCodeAt is exact and, unlike codePointAt, never undefined
+  return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
 }
 
 /**
@@ -92,7 +98,9 @@ export function toHex(bytes: Uint8Array): string {
  * @returns 64 hex characters.
  */
 export async function sha256Hex(text: string): Promise<string> {
-  return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", utf8(text))));
+  return toHex(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", utf8(text))),
+  );
 }
 
 /**
@@ -101,7 +109,9 @@ export async function sha256Hex(text: string): Promise<string> {
  * @returns 43 base64url characters.
  */
 export async function sha256Base64Url(text: string): Promise<string> {
-  return base64UrlEncode(new Uint8Array(await crypto.subtle.digest("SHA-256", utf8(text))));
+  return base64UrlEncode(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", utf8(text))),
+  );
 }
 
 /**

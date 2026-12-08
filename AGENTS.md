@@ -116,6 +116,13 @@ a consumer asks for a web subscription helper.
   codegen treats every other file there as a component module and deploys it. `pnpm test:package` fails if
   any `testing/` path ships.
 
+## Foundation
+
+This package follows @vllnt/typescript and @vllnt/eslint-config strictly. Never turn off a tsconfig flag, add a
+local rule override or ignore, or use an inline eslint config to get green. A disable comment is for one line, names
+the rule and gives a reason (`// eslint-disable-next-line <rule> -- <why>`). If a rule is wrong, fix it in
+@vllnt/eslint-config. `pnpm lint` and `pnpm typecheck` pass with zero warnings.
+
 ## Generated code
 
 - Every `**/_generated/**` file is owned exclusively by Convex CLI codegen.

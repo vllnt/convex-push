@@ -1,5 +1,7 @@
 import { cronJobs } from "convex/server";
+
 import { DEFAULT_PRUNE_BATCH, DEFAULT_RETENTION_MS } from "../shared.js";
+
 import { api } from "./_generated/api.js";
 
 /**
@@ -9,8 +11,8 @@ import { api } from "./_generated/api.js";
 const crons = cronJobs();
 
 crons.interval("push:prune", { hours: 24 }, api.mutations.prune, {
-  retentionMs: DEFAULT_RETENTION_MS,
   batch: DEFAULT_PRUNE_BATCH,
+  retentionMs: DEFAULT_RETENTION_MS,
 });
 
 /** The component's cron jobs. */

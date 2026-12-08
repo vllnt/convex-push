@@ -1,4 +1,5 @@
 import { defineSchema, defineTable } from "convex/server";
+
 import { deliveryEvent } from "../../src/client/index.js";
 
 /** The example host's own table. */

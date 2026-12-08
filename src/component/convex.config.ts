@@ -10,14 +10,23 @@ import { v } from "convex/values";
  */
 const component = defineComponent("push", {
   env: {
-    APNS_KEY_P8: v.optional(v.string()),
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- Convex environment variable name; hosts bind it by this name
     APNS_KEY_ID: v.optional(v.string()),
-    APNS_TEAM_ID: v.optional(v.string()),
-    APNS_SANDBOX_KEY_P8: v.optional(v.string()),
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- Convex environment variable name; hosts bind it by this name
+    APNS_KEY_P8: v.optional(v.string()),
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- Convex environment variable name; hosts bind it by this name
     APNS_SANDBOX_KEY_ID: v.optional(v.string()),
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- Convex environment variable name; hosts bind it by this name
+    APNS_SANDBOX_KEY_P8: v.optional(v.string()),
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- Convex environment variable name; hosts bind it by this name
+    APNS_TEAM_ID: v.optional(v.string()),
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- Convex environment variable name; hosts bind it by this name
     FCM_SERVICE_ACCOUNT_JSON: v.optional(v.string()),
-    VAPID_PUBLIC_KEY: v.optional(v.string()),
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- Convex environment variable name; hosts bind it by this name
     VAPID_PRIVATE_KEY: v.optional(v.string()),
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- Convex environment variable name; hosts bind it by this name
+    VAPID_PUBLIC_KEY: v.optional(v.string()),
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- Convex environment variable name; hosts bind it by this name
     VAPID_SUBJECT: v.optional(v.string()),
   },
 });

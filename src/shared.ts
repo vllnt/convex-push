@@ -14,7 +14,12 @@ export const DEVICE_STATUSES = ["active", "disabled", "invalid"] as const;
 export type DeviceStatus = (typeof DEVICE_STATUSES)[number];
 
 /** Delivery lifecycle states. `queued` is the only non-terminal one. */
-export const DELIVERY_STATUSES = ["queued", "sent", "failed", "invalid"] as const;
+export const DELIVERY_STATUSES = [
+  "queued",
+  "sent",
+  "failed",
+  "invalid",
+] as const;
 /** One delivery status. */
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
 
@@ -25,6 +30,7 @@ export const MAX_MAX_ATTEMPTS = 20;
 
 /** Default time to live of a message: one day. */
 export const DEFAULT_TTL_SECONDS = 86_400;
+// eslint-disable-next-line write-good-comments/write-good-comments -- this TSDoc ships in the published .d.ts, so its wording stays
 /** Longest TTL accepted: four weeks, FCM's maximum. Always shorter than the default retention. */
 export const MAX_TTL_SECONDS = 2_419_200;
 /**
@@ -58,6 +64,7 @@ export const PRUNE_GRACE_MS = 86_400_000;
 export const MAX_DEVICES_PER_MESSAGE = 100;
 /** Most messages accepted by one `sendBatch` call. */
 export const MAX_BATCH_MESSAGES = 100;
+// eslint-disable-next-line write-good-comments/write-good-comments -- this TSDoc ships in the published .d.ts, so its wording stays
 /**
  * Most deliveries one `sendBatch` call may create across its messages. Each
  * delivery makes several nested component calls (rate limiter, queue), and a
@@ -102,6 +109,7 @@ export const PROVIDER_REQUEST_TIMEOUT_MS = 15_000;
 
 /** Per-device fuse: sends to one device per minute before deliveries are delayed. */
 export const DEVICE_SENDS_PER_MINUTE = 60;
+// eslint-disable-next-line write-good-comments/write-good-comments -- this TSDoc ships in the published .d.ts, so its wording stays
 /**
  * Burst breaker: `BadDeviceToken` answers for one APNs app within ten minutes
  * before that app's sends pause. A burst usually means sandbox tokens are going
